@@ -1,0 +1,1661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#060607">
+<title>Desk Clock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --fg:#ffffff; --dim:rgba(226,232,255,.80); --faint:rgba(214,222,255,.60);
+    --glass:rgba(255,255,255,.09); --glass-b:rgba(255,255,255,.20); --accent:#ffb45c;
+    --font:"Inter",-apple-system,"SF Pro Display","Segoe UI",Roboto,system-ui,sans-serif;
+    --u:1vw;            /* base unit: 1vw in portrait, 1vh in landscape */
+  }
+  @media (orientation:landscape) { :root { --u:1vh; } }
+  @media (orientation:landscape) { .time { font-size:min(30vw,28vh); } .greet { margin-top:calc(var(--u)*3.5); font-size:calc(var(--u)*6.2); } .date { margin-top:calc(var(--u)*2); } .clock { padding-bottom:calc(var(--u)*5); } }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; margin:0; }
+  html,body { height:100%; background:#000; color:var(--fg); font-family:var(--font); overflow:hidden; user-select:none;
+              -webkit-font-smoothing:antialiased; overscroll-behavior:none; }
+  /* one continuous indigo wallpaper that pans slowly behind the pages */
+  .bg { position:fixed; top:0; left:0; height:100%; width:280vw; z-index:0; will-change:transform; background:
+        radial-gradient(24% 34% at 12% 0%, rgba(255,255,255,.10), transparent 70%),
+        radial-gradient(24% 34% at 45% 100%, rgba(255,255,255,.06), transparent 70%),
+        radial-gradient(24% 34% at 80% 0%, rgba(255,255,255,.09), transparent 70%),
+        #000; }
+  /* weather mood: a soft tint over the wallpaper instead of a separate sky */
+  .bg::after { content:""; position:absolute; inset:0; transition:background 2.5s; }
+  html[data-mood="night"] .bg::after { background:rgba(0,0,0,.35); }
+  html[data-mood="cloud"] .bg::after { background:rgba(255,255,255,.03); }
+  html[data-mood="rain"]  .bg::after { background:rgba(60,80,130,.10); }
+  #dim { position:fixed; inset:0; background:#000; opacity:0; pointer-events:none; transition:opacity 2s; z-index:50; }
+
+  /* ---- swipeable pages ---- */
+  #pages { position:relative; z-index:1; display:flex; width:100vw; height:100vh; height:100dvh; overflow-x:auto; overflow-y:hidden;
+           scroll-snap-type:x mandatory; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+  #pages::-webkit-scrollbar { display:none; }
+  .page { flex:0 0 100vw; height:100%; scroll-snap-align:start; scroll-snap-stop:always; position:relative; }
+  .inner { height:100%; padding:calc(var(--u)*6) calc(var(--u)*5); display:flex; flex-direction:column; justify-content:center;
+           transition:transform 3s; }
+  #dots { position:fixed; left:0; right:0; bottom:calc(env(safe-area-inset-bottom) + 10px); z-index:5; display:flex; justify-content:center; gap:8px; pointer-events:none; }
+  #dots i { width:7px; height:7px; border-radius:50%; background:rgba(255,255,255,.28); transition:all .3s; }
+  #dots i.on { background:#fff; width:20px; border-radius:4px; }
+  #fsHint { pointer-events:none; position:fixed; top:max(10px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%); z-index:6; padding:8px 16px; border-radius:20px;
+            font-size:13px; color:var(--dim); background:var(--glass); border:1px solid var(--glass-b);
+ transition:opacity .6s; pointer-events:none; }
+
+  /* ---- analog clock face ---- */
+  .dialwrap { display:none; position:relative; --d:min(80vw,46vh); width:var(--d); height:var(--d); margin:0 auto; }
+  .clock.analog .dialwrap { display:block; }
+  .clock.analog .time { display:none; }
+  .dialwrap svg { width:100%; height:100%; display:block; overflow:visible; }
+  .dtime { display:none; font-size:calc(var(--u)*13); font-weight:800; letter-spacing:-.03em; line-height:1; font-variant-numeric:tabular-nums; }
+  .clock.analog .dtime { display:block; margin-top:calc(var(--u)*7); }
+  .clock.analog .greet { margin-top:calc(var(--u)*2.5); font-size:calc(var(--u)*5.5); font-weight:600; color:var(--dim); }
+  @media (orientation:landscape) {
+    .dialwrap { --d:min(78vh,42vw); }
+    .clock.analog { display:flex; align-items:center; justify-content:center; gap:calc(var(--u)*12); text-align:left; }
+    .clock.analog .dialwrap { margin:0; flex:none; }
+    .clock.analog .dtime { margin-top:0; font-size:calc(var(--u)*22); }
+    .clock.analog .greet { margin-top:calc(var(--u)*3); font-size:calc(var(--u)*6); }
+    .clock.analog .date { margin-top:calc(var(--u)*3); font-size:calc(var(--u)*4); }
+  }
+
+  /* ---- clock page ---- */
+  .clock { text-align:center; }
+  .time { font-size:min(30vw,36vh); font-weight:800; letter-spacing:-.045em; line-height:.9; font-variant-numeric:tabular-nums;
+          transform:scale(1,1.34); transform-origin:50% 50%; margin:.17em 0 .2em;
+          background:linear-gradient(180deg,#ffffff 25%,#dfe4ff 100%); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .time small { font-size:.18em; -webkit-text-fill-color:var(--dim); color:var(--dim); font-weight:500; margin-left:.4em; letter-spacing:.02em; }
+  .greet { margin-top:calc(var(--u)*5); font-size:calc(var(--u)*7); font-weight:600; letter-spacing:-.02em; }
+  .date { display:inline-block; margin-top:calc(var(--u)*3); padding:calc(var(--u)*2) calc(var(--u)*5); border-radius:40px; font-size:calc(var(--u)*3.8); color:var(--dim); font-weight:600;
+          background:var(--glass); border:1px solid var(--glass-b); }
+
+  /* ---- glass ---- */
+  .glass { background:var(--glass); border:1px solid var(--glass-b); border-radius:calc(var(--u)*7);
+
+           box-shadow:inset 0 1px 0 rgba(255,255,255,.22), 0 6px 18px rgba(0,0,0,.35); }
+
+  @media (orientation:landscape) { .sun { display:none; } }
+
+  /* ---- weather page ---- */
+  .wx { display:flex; flex-direction:column; gap:calc(var(--u)*3.2); }
+  .col { display:flex; flex-direction:column; gap:calc(var(--u)*3.2); min-width:0; }
+  .loc { text-align:center; color:var(--dim); font-size:calc(var(--u)*4.4); font-weight:500; letter-spacing:.02em; }
+  .loc span { display:inline-block; padding:calc(var(--u)*1.2) calc(var(--u)*3.5); border-radius:30px; }
+  .loc span:active { background:var(--glass); }
+  .loc small { font-weight:400; color:var(--faint); margin-left:6px; }
+  .now { display:flex; align-items:center; gap:calc(var(--u)*4); padding:calc(var(--u)*4.5) calc(var(--u)*5); }
+  .now svg { width:calc(var(--u)*19); height:calc(var(--u)*19); flex:none; }
+  .now .temp { font-size:calc(var(--u)*19); font-weight:200; letter-spacing:-.04em; line-height:1; }
+  .now .meta { margin-left:auto; text-align:right; color:var(--dim); font-size:calc(var(--u)*3.5); line-height:1.55; }
+  .now .meta b { display:block; color:var(--fg); font-weight:600; font-size:1.2em; margin-bottom:2px; }
+  .row { display:flex; gap:calc(var(--u)*2.4); }
+  .cell { flex:1; padding:calc(var(--u)*3) 2px calc(var(--u)*2.6); text-align:center; min-width:0; border-radius:calc(var(--u)*5.5); }
+  .cell .l { color:var(--faint); font-size:calc(var(--u)*3); font-weight:600; letter-spacing:.05em; }
+  .cell svg { width:calc(var(--u)*9); height:calc(var(--u)*9); margin:calc(var(--u)*1.4) 0 calc(var(--u)*1); }
+  .cell .t { font-size:calc(var(--u)*4.2); font-weight:600; }
+  .cell .s { color:var(--faint); font-size:calc(var(--u)*2.9); margin-top:2px; }
+  .days { padding:calc(var(--u)*1.6) calc(var(--u)*4.5); }
+  .drow { display:flex; align-items:center; height:calc(var(--u)*8.8); border-bottom:1px solid rgba(255,255,255,.07); font-size:calc(var(--u)*4); }
+  .drow:last-child { border-bottom:0; }
+  .drow .dn { width:23%; font-weight:600; }
+  .drow svg { width:calc(var(--u)*7); height:calc(var(--u)*7); }
+  .drow .dr { flex:1; text-align:center; color:var(--faint); font-size:calc(var(--u)*3.2); }
+  .drow .dt { width:34%; text-align:right; font-weight:600; }
+  .drow .dt i { font-style:normal; color:var(--faint); font-weight:500; margin-left:.3em; }
+
+  @media (orientation:landscape) {
+    .wx { flex-direction:row; align-items:center; gap:calc(var(--u)*6); }
+    .wx .col { flex:1; justify-content:center; }
+    .now { flex-direction:column; text-align:center; gap:calc(var(--u)*1.5); padding:calc(var(--u)*5); }
+    .now .meta { margin:0; text-align:center; }
+    .now .temp { font-size:calc(var(--u)*23); }
+    .now svg { width:calc(var(--u)*22); height:calc(var(--u)*22); }
+    .clock .time { font-size:min(26vw,60vh); }
+    .inner { padding:calc(var(--u)*5) calc(var(--u)*7); }
+  }
+
+  /* ---- timer / stopwatch ---- */
+  .hide { display:none !important; }
+  .tools { display:flex; flex-direction:column; align-items:center; gap:calc(var(--u)*5); }
+  .seg { display:flex; padding:calc(var(--u)*1); border-radius:40px; }
+  .seg span { padding:calc(var(--u)*2.2) calc(var(--u)*6.5); border-radius:40px; font-size:calc(var(--u)*3.8); font-weight:600; color:var(--dim); }
+  .seg span.on { background:rgba(255,255,255,.22); color:#fff; }
+  .tview { display:flex; flex-direction:column; align-items:center; gap:calc(var(--u)*5); width:100%; }
+  .tleft { display:flex; justify-content:center; }
+  .tright { display:flex; flex-direction:column; align-items:center; gap:calc(var(--u)*4); width:100%; }
+  .ringwrap { overflow:visible; position:relative; width:calc(var(--u)*60); height:calc(var(--u)*60); }
+  .ring { position:absolute; inset:0; width:100%; height:100%; transform:rotate(-90deg); overflow:visible; }
+  .ring circle { fill:none; stroke-width:6; }
+  .rt { stroke:rgba(255,255,255,.10); }
+  .rp { stroke:var(--accent); stroke-linecap:round; stroke-dasharray:565.5; stroke-dashoffset:0; transition:stroke-dashoffset .25s linear; }
+  .big { font-weight:600; letter-spacing:-.04em; font-variant-numeric:tabular-nums; line-height:1; }
+  .ringwrap .big { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:calc(var(--u)*15); }
+  .big.sw { font-size:calc(var(--u)*15.5); text-align:center; padding:calc(var(--u)*8) 0; }
+  .big.sw small { font-size:.62em; color:var(--dim); font-weight:500; letter-spacing:-.02em; }
+  .big.done { animation:blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity:.25; } }
+  .chips { display:flex; gap:calc(var(--u)*2); flex-wrap:wrap; justify-content:center; }
+  .chip { padding:calc(var(--u)*2.2) calc(var(--u)*3.6); border-radius:40px; background:var(--glass); border:1px solid var(--glass-b);
+          font-size:calc(var(--u)*3.5); font-weight:600; color:var(--dim); }
+  .chip:active { background:rgba(255,255,255,.16); }
+  .ctl { display:flex; gap:calc(var(--u)*3); justify-content:center; }
+  .cbtn { min-width:calc(var(--u)*24); padding:calc(var(--u)*3.8) calc(var(--u)*4); text-align:center; border-radius:calc(var(--u)*6.5);
+          background:var(--glass); border:1px solid var(--glass-b); font-size:calc(var(--u)*4); font-weight:600;
+ }
+  .cbtn:active { transform:scale(.96); }
+  .cbtn.go { background:rgba(255,180,92,.24); border-color:rgba(255,180,92,.62); color:#fff0da; }
+  .cbtn.stop { background:rgba(255,255,255,.24); border-color:rgba(255,255,255,.45); color:#fff; }
+  .cbtn.off { opacity:.35; }
+  .laps { width:100%; max-width:calc(var(--u)*80); padding:calc(var(--u)*1.5) calc(var(--u)*4.5); }
+  .lap { display:flex; justify-content:space-between; padding:calc(var(--u)*2) 0; font-size:calc(var(--u)*3.6); font-variant-numeric:tabular-nums;
+         border-bottom:1px solid rgba(255,255,255,.07); }
+  .lap:last-child { border-bottom:0; }
+  .lap span:first-child { color:var(--dim); font-weight:500; }
+  .lap span:last-child { color:var(--faint); }
+
+  /* ---- calendar + christmas ---- */
+  .cal { display:flex; flex-direction:column; gap:calc(var(--u)*3.2); }
+  .calcard { padding:calc(var(--u)*3.5) calc(var(--u)*4); }
+  .calhead { display:flex; align-items:center; justify-content:space-between; margin-bottom:calc(var(--u)*2); }
+  .calhead #cTitle { font-size:calc(var(--u)*4.8); font-weight:600; letter-spacing:-.01em; }
+  .nav { width:calc(var(--u)*10); height:calc(var(--u)*8); display:flex; align-items:center; justify-content:center; border-radius:calc(var(--u)*3);
+         font-size:calc(var(--u)*6); color:var(--dim); }
+  .nav:active { background:rgba(255,255,255,.12); }
+  .grid { display:grid; grid-template-columns:repeat(7,1fr); row-gap:calc(var(--u)*.6); }
+  .dow { text-align:center; font-size:calc(var(--u)*3); font-weight:600; color:var(--faint); padding-bottom:calc(var(--u)*1.2); }
+  .day { height:calc(var(--u)*8); display:flex; align-items:center; justify-content:center; position:relative; font-size:calc(var(--u)*3.9); font-weight:500; }
+  .day span { width:calc(var(--u)*7.4); height:calc(var(--u)*7.4); border-radius:50%; display:flex; align-items:center; justify-content:center; }
+  .day.o { color:rgba(235,238,248,.22); }
+  .day.today span { background:var(--accent); color:#2a1805; font-weight:700; box-shadow:0 0 22px rgba(255,180,92,.40); }
+  .day.xm::after { content:""; position:absolute; bottom:calc(var(--u)*.2); width:calc(var(--u)*1.3); height:calc(var(--u)*1.3); border-radius:50%; background:var(--accent); }
+  .xmas { display:flex; flex-direction:column; align-items:center; text-align:center; padding:calc(var(--u)*4) calc(var(--u)*4); gap:calc(var(--u)*1); }
+  .xmas svg { width:calc(var(--u)*11); height:calc(var(--u)*12); }
+  .xl { font-size:calc(var(--u)*3.6); font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:var(--dim); }
+  .xd { font-size:calc(var(--u)*20); font-weight:700; letter-spacing:-.04em; line-height:1;
+        background:linear-gradient(180deg,#fff 20%,#ffc982 100%); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .xs { font-size:calc(var(--u)*4); color:var(--fg); font-weight:500; }
+  .xe { font-size:calc(var(--u)*3.2); color:var(--faint); font-variant-numeric:tabular-nums; margin-top:calc(var(--u)*.6); }
+
+  @media (orientation:landscape) {
+    .tools { gap:calc(var(--u)*3); }
+    .tview { flex-direction:row; justify-content:center; gap:calc(var(--u)*8); }
+    .tright { width:auto; }
+    .ringwrap { width:calc(var(--u)*50); height:calc(var(--u)*50); }
+    .ringwrap .big { font-size:calc(var(--u)*13); }
+    .big.sw { font-size:calc(var(--u)*17); padding:0; }
+    .cal { flex-direction:row; align-items:center; gap:calc(var(--u)*6); }
+    .cal > * { flex:1; min-width:0; }
+    .xd { font-size:calc(var(--u)*24); }
+    .day { height:calc(var(--u)*7.2); }
+    .day span { width:calc(var(--u)*6.6); height:calc(var(--u)*6.6); }
+  }
+
+  /* ---- timetable ---- */
+  .tt { justify-content:flex-start !important; gap:12px; padding-top:calc(var(--u)*7); --ease:cubic-bezier(.25,.8,.25,1); }
+  .tth { padding:0 4px; flex:none; }
+  .ttdate { font-size:13px; font-weight:600; color:var(--dim); letter-spacing:.02em; }
+  .tt h2 { font-size:28px; font-weight:700; letter-spacing:-.02em; }
+  .tt h2.swap { animation:ttswap .4s var(--ease); }
+  @keyframes ttswap { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+  .ttabs { position:relative; display:grid; grid-template-columns:repeat(5,1fr); gap:6px; padding:5px; border-radius:40px; flex:none; }
+  .ttind { position:absolute; top:5px; bottom:5px; left:0; width:0; border-radius:40px; background:rgba(255,255,255,.22);
+           box-shadow:inset 0 1px 0 rgba(255,255,255,.14), 0 2px 10px rgba(0,0,0,.4);
+           transition:transform .4s var(--ease), width .4s var(--ease); pointer-events:none; }
+  .ttind.noanim { transition:none; }
+  .ttab { position:relative; z-index:1; font:inherit; font-weight:700; font-size:13px; color:var(--dim); background:none; border:0;
+          border-radius:12px; padding:10px 0; cursor:pointer; transition:color .25s var(--ease), transform .18s var(--ease); }
+  .ttab:active { transform:scale(.92); }
+  .ttab[aria-selected="true"] { color:var(--fg); }
+  .ttab.today:not([aria-selected="true"])::after { content:""; position:absolute; left:50%; bottom:4px; width:4px; height:4px; margin-left:-2px; border-radius:50%; background:var(--dim); }
+  .ttsum { font-size:13px; color:var(--dim); font-weight:600; padding:0 4px; flex:none; }
+  .ttswipe { flex:1; min-height:0; overflow-y:auto; scrollbar-width:none; padding-bottom:30px; }
+  .ttswipe::-webkit-scrollbar { display:none; width:0; height:0; }
+  .ttlist { display:flex; flex-direction:column; gap:10px; list-style:none; --dx:0px; --dy:14px; padding:0; }
+  .ttitem { display:grid; grid-template-columns:44px 1fr auto; align-items:center; gap:14px; padding:14px 16px; border-radius:calc(var(--u)*5.5); cursor:pointer;
+            background:rgba(255,255,255,.12); border:1px solid var(--glass-b);
+
+            box-shadow:inset 0 1px 0 rgba(255,255,255,.18), 0 8px 28px rgba(10,12,70,.28);
+            animation:ttenter .35s var(--ease) backwards; animation-delay:calc(var(--i) * 28ms);
+            transition:transform .18s var(--ease), background .25s var(--ease); }
+  .ttitem:active { transform:scale(.975); }
+  @keyframes ttenter { from { opacity:0; transform:translate(var(--dx),var(--dy)); } to { opacity:1; transform:none; } }
+  .ttnum { width:44px; height:44px; border-radius:14px; background:rgba(255,255,255,.07); border:1px solid var(--glass-b); color:var(--fg);
+           display:grid; place-items:center; font-weight:700; font-size:18px; font-variant-numeric:tabular-nums; transition:opacity .3s var(--ease); }
+  .ttmain { display:flex; flex-direction:column; min-width:0; }
+  .ttsubject { font-size:16px; font-weight:700; overflow-wrap:anywhere; transition:opacity .3s var(--ease); }
+  .ttreveal { display:grid; grid-template-rows:0fr; opacity:0; transition:grid-template-rows .35s var(--ease), opacity .3s var(--ease); }
+  .ttreveal > div { overflow:hidden; min-height:0; }
+  .ttsubj { padding-top:3px; font-size:14px; font-weight:600; color:var(--dim); overflow-wrap:anywhere; }
+  .ttitem.open .ttreveal { grid-template-rows:1fr; opacity:1; }
+  .ttcheck { width:44px; height:44px; margin-right:-8px; display:grid; place-items:center; background:none; border:0; cursor:pointer; color:inherit; font:inherit; transition:transform .18s var(--ease); }
+  .ttcheck:active { transform:scale(.88); }
+  .ttbox { width:26px; height:26px; border-radius:9px; display:grid; place-items:center; border:1.5px solid rgba(255,255,255,.28); background:rgba(255,255,255,.04);
+           transition:background .25s var(--ease), border-color .25s var(--ease), transform .3s var(--ease); }
+  .ttbox svg { width:16px; height:16px; stroke:#0b0c0f; stroke-width:2.6; fill:none; stroke-linecap:round; stroke-linejoin:round;
+               stroke-dasharray:20; stroke-dashoffset:20; transition:stroke-dashoffset .3s var(--ease) .05s; }
+  .ttcheck[aria-checked="true"] .ttbox { background:var(--accent); border-color:var(--accent); transform:scale(1.06); }
+  .ttcheck[aria-checked="true"] .ttbox svg { stroke-dashoffset:0; }
+  .ttitem.done .ttsubject, .ttitem.done .ttnum { opacity:.45; }
+  @media (orientation:landscape) {
+    .tt { gap:8px; padding-top:calc(var(--u)*5); }
+    .tth { display:flex; align-items:baseline; gap:14px; }
+    .tt h2 { font-size:22px; }
+    .ttsum { display:none; }
+    .ttabs .ttab { padding:8px 0; }
+    .ttlist { display:grid; grid-template-columns:1fr 1fr; grid-template-rows:repeat(4,auto); grid-auto-flow:column; gap:8px 12px; }
+    .ttitem { padding:8px 12px; grid-template-columns:36px 1fr auto; gap:10px; border-radius:16px; }
+    .ttnum { width:36px; height:36px; font-size:15px; border-radius:11px; }
+    .ttsubject { font-size:15px; }
+    .ttcheck { width:38px; height:38px; margin-right:-6px; }
+  }
+
+  /* ---- name days ---- */
+  .ndcols { display:flex; flex-direction:column; gap:12px; flex:1; min-height:0; overflow-y:auto; scrollbar-width:none; padding-bottom:30px; }
+  .ndcols::-webkit-scrollbar { display:none; }
+  .ndcol { display:flex; flex-direction:column; gap:12px; min-width:0; }
+  .ndcard { padding:16px 18px; border-radius:calc(var(--u)*7); }
+  .ndl { font-size:12px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); margin-bottom:10px; }
+  .ndl b { color:var(--fg); font-weight:600; letter-spacing:.02em; text-transform:none; margin-left:6px; }
+  .ndchips { display:flex; flex-wrap:wrap; gap:8px; }
+  .ndchip { padding:7px 13px; border-radius:30px; background:rgba(255,255,255,.13); border:1px solid var(--glass-b); font-size:16px; font-weight:600; }
+  .ndcard.small .ndchip { font-size:13px; padding:5px 10px; color:var(--dim); font-weight:500; }
+  .ndnone { color:var(--faint); font-size:14px; }
+  @media (orientation:landscape) {
+    .ndcols { flex-direction:row; gap:14px; }
+    .ndcol { flex:1; flex-direction:row; align-items:flex-start; gap:14px; }
+    .ndcol .ndcard { flex:1; }
+    .ndchip { font-size:15px; padding:6px 11px; }
+  }
+
+  /* ---- settings ---- */
+  #panel, #wpanel { position:fixed; inset:0; z-index:60; display:none; padding:28px 22px; overflow:auto;
+           background:rgba(6,6,7,.78); -webkit-backdrop-filter:blur(40px) saturate(150%); backdrop-filter:blur(40px) saturate(150%); }
+  #panel.on, #wpanel.on { display:block; }
+  #panel h2, #wpanel h2 { font-weight:600; font-size:22px; margin-bottom:16px; letter-spacing:-.01em; }
+  #panel input, #wpanel input, #wpanel select { width:100%; padding:15px 16px; border-radius:16px; border:1px solid var(--glass-b); background:var(--glass); color:var(--fg);
+                 font-family:var(--font); font-size:17px; outline:none; }
+  .btn { display:inline-block; padding:12px 18px; border-radius:16px; background:var(--glass); border:1px solid var(--glass-b);
+         color:var(--fg); font-size:15px; font-weight:500; margin:10px 8px 0 0; cursor:pointer; }
+  .btn.on { background:rgba(255,180,92,.2); border-color:rgba(255,180,92,.55); color:#ffe6c7; }
+  .res { padding:15px 4px; border-bottom:1px solid var(--glass-b); font-size:16px; cursor:pointer; }
+  .res i { color:var(--faint); font-style:normal; font-size:13px; margin-left:6px; }
+  input { -webkit-user-select:text; user-select:text; }
+  #wpanel label { display:block; color:var(--dim); font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; margin:16px 2px 6px; }
+  #wpanel select { appearance:none; -webkit-appearance:none; }
+  #wpanel select option { color:#111; }
+
+  /* ---- Wi-Fi QR page ---- */
+  .wifi { display:flex; flex-direction:column; align-items:center; gap:calc(var(--u)*5); text-align:center; }
+  .wqr { background:#fff; border-radius:calc(var(--u)*6); padding:calc(var(--u)*3.5); line-height:0; box-shadow:0 14px 50px rgba(0,0,0,.5); }
+  .wqr canvas { width:calc(var(--u)*62); height:calc(var(--u)*62); image-rendering:pixelated; display:block; }
+  .wqr.empty { width:calc(var(--u)*62); height:calc(var(--u)*62); display:flex; align-items:center; justify-content:center; background:var(--glass);
+               border:1px dashed var(--glass-b); color:var(--dim); font-size:calc(var(--u)*4); line-height:1.4; padding:calc(var(--u)*6); text-align:center; }
+  .wl { color:var(--dim); font-size:calc(var(--u)*3.2); font-weight:700; letter-spacing:.14em; text-transform:uppercase; }
+  .wname { font-size:calc(var(--u)*7.5); font-weight:700; letter-spacing:-.02em; margin-top:calc(var(--u)*1); word-break:break-word; }
+  .wsub { color:var(--dim); font-size:calc(var(--u)*3.6); margin-top:calc(var(--u)*1.2); }
+  .wpass { font-size:calc(var(--u)*4.6); font-weight:600; letter-spacing:.04em; margin-top:calc(var(--u)*1.6); font-variant-numeric:tabular-nums; word-break:break-all; }
+  .wbtns { display:flex; gap:calc(var(--u)*2.4); justify-content:center; margin-top:calc(var(--u)*3); }
+  .wbtns .btn { margin:0; font-size:calc(var(--u)*3.6); padding:calc(var(--u)*2.8) calc(var(--u)*5); }
+  @media (orientation:landscape) {
+    .wifi { flex-direction:row; justify-content:center; gap:calc(var(--u)*10); text-align:left; }
+    .wqr canvas, .wqr.empty { width:calc(var(--u)*66); height:calc(var(--u)*66); }
+    .wbtns { justify-content:flex-start; }
+    .wname { font-size:calc(var(--u)*8); }
+  }
+  @media (orientation:landscape) { #wpanel { padding:16px 22px; } #wpanel label { margin:8px 2px 4px; } #wpanel input, #wpanel select { padding:10px 14px; } #wpanel h2 { margin-bottom:6px; } #wpanel .hint { margin-top:10px; } }
+  #dots { transition:opacity .6s; }
+  .hint { color:var(--faint); font-size:13px; margin-top:20px; line-height:1.55; }
+
+  /* ---- spotify ---- */
+  .music { width:100%; display:flex; flex-direction:column; align-items:center; gap:calc(var(--u)*4); text-align:center; }
+  .mplayer { width:100%; display:flex; flex-direction:column; align-items:center; gap:calc(var(--u)*3.2); }
+  .mart { width:calc(var(--u)*62); height:calc(var(--u)*62); border-radius:calc(var(--u)*6); object-fit:cover; box-sizing:border-box; padding:calc(var(--u)*1.6); background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.18); box-shadow:inset 0 1px 0 rgba(255,255,255,.12), 0 10px 30px rgba(0,0,0,.5); }
+  .mbody { width:100%; display:flex; flex-direction:column; align-items:center; gap:calc(var(--u)*3); }
+  .mtitle { font-size:calc(var(--u)*6); font-weight:700; line-height:1.15; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .martist { font-size:calc(var(--u)*4); color:var(--dim); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mbar { width:min(100%,calc(var(--u)*78)); height:calc(var(--u)*1.3); border-radius:9px; background:var(--glass-b); overflow:hidden; }
+  .mbar i { display:block; height:100%; width:0; background:#fff; border-radius:9px; }
+  .mtimes { width:min(100%,calc(var(--u)*78)); display:flex; justify-content:space-between; font-size:calc(var(--u)*3); color:var(--faint); font-variant-numeric:tabular-nums; margin-top:calc(var(--u)*-1.5); }
+  .mctl { display:flex; gap:calc(var(--u)*3); align-items:center; justify-content:center; flex-wrap:wrap; }
+  .mctl .cbtn { min-width:calc(var(--u)*17); padding:calc(var(--u)*3.4) calc(var(--u)*3); }
+  .mctl .cbtn { background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.18); color:#fff; box-shadow:inset 0 1px 0 rgba(255,255,255,.10); }
+  .mctl .cbtn.go { min-width:calc(var(--u)*26); background:rgba(255,255,255,.13); border-color:rgba(255,255,255,.30); }
+  .mart { border-radius:calc(var(--u)*7); }
+  .mart { clip-path:none; }
+  .msub { font-size:calc(var(--u)*3.2); color:var(--faint); }
+  .msub span { text-decoration:underline; }
+  .msetup { width:100%; max-width:calc(var(--u)*88); display:flex; flex-direction:column; gap:calc(var(--u)*3); align-items:stretch; }
+  .msetup h2 { font-size:calc(var(--u)*7); font-weight:700; text-align:center; }
+  .msetup p, .msetup li { font-size:calc(var(--u)*3.3); color:var(--dim); line-height:1.4; text-align:left; }
+  .msetup ol { padding-left:calc(var(--u)*5); display:flex; flex-direction:column; gap:calc(var(--u)*1.2); }
+  .msetup input { width:100%; padding:calc(var(--u)*3) calc(var(--u)*3.5); border-radius:calc(var(--u)*4); border:1px solid var(--glass-b); background:var(--glass); color:var(--fg); font:inherit; font-size:calc(var(--u)*3.6); outline:none; user-select:text; }
+  .mred { font-size:calc(var(--u)*3); padding:calc(var(--u)*2.4) calc(var(--u)*3); border-radius:calc(var(--u)*3.5); background:var(--glass); border:1px dashed var(--glass-b); word-break:break-all; user-select:text; text-align:left; }
+  .mwarn { color:var(--accent) !important; }
+  @media (orientation:landscape) {
+    .mplayer { flex-direction:row; gap:calc(var(--u)*10); justify-content:center; }
+    .mart { width:calc(var(--u)*66); height:calc(var(--u)*66); flex:none; }
+    .mbody { width:auto; flex:1; min-width:0; max-width:calc(var(--u)*100); align-items:flex-start; text-align:left; }
+    .mtitle, .martist { width:100%; }
+    .mtimes { margin-top:calc(var(--u)*-1); }
+    .mctl { justify-content:flex-start; }
+    .msetup { max-width:calc(var(--u)*120); }
+    .msetup p, .msetup li { font-size:calc(var(--u)*3.8); }
+  }
+</style>
+</head>
+<body>
+<div class="bg" id="bg"></div>
+
+<div id="pages">
+  <section class="page" id="p1">
+    <div class="inner">
+      <div class="clock" id="clock">
+        <div class="dialwrap" id="dialwrap">
+          <svg id="dial" viewBox="0 0 200 200"></svg>
+        </div>
+        <div class="time" id="time">--:--</div>
+        <div class="ftext">
+          <div class="dtime" id="dtime"></div>
+          <div class="greet" id="greet"></div>
+          <div class="date" id="date"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="p2">
+    <div class="inner">
+      <div class="wx">
+        <div class="col">
+          <div class="loc"><span id="loc" role="button">Chalkida</span></div>
+          <div class="now glass">
+            <div id="ico"></div>
+            <div class="temp" id="temp">--°</div>
+            <div class="meta" id="meta">Loading weather…</div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="row" id="hourly"></div>
+          <div class="days glass" id="daily"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="pT">
+    <div class="inner tt">
+      <div class="tth"><div class="ttdate" id="ttDate"></div><h2 id="ttTitle">Πρόγραμμα</h2></div>
+      <div class="ttabs glass" id="ttTabs" role="tablist"><span class="ttind noanim" id="ttInd"></span></div>
+      <div class="ttsum" id="ttSum"></div>
+      <div class="ttswipe" id="ttSwipe"><ol class="ttlist" id="ttList"></ol></div>
+    </div>
+  </section>
+
+  <section class="page" id="p3">
+    <div class="inner">
+      <div class="tools">
+        <div class="seg glass"><span id="segT" class="on">Timer</span><span id="segS">Stopwatch</span></div>
+
+        <div class="tview" id="timerView">
+          <div class="tleft">
+            <div class="ringwrap">
+              <svg class="ring" viewBox="0 0 200 200"><circle class="rt" cx="100" cy="100" r="90"/><circle class="rp" id="rp" cx="100" cy="100" r="90"/></svg>
+              <div class="big" id="tDisp">05:00</div>
+            </div>
+          </div>
+          <div class="tright">
+            <div class="chips" id="chips"></div>
+            <div class="ctl">
+              <span class="cbtn" id="tReset">Reset</span>
+              <span class="cbtn go" id="tGo">Start</span>
+              <span class="cbtn" id="tAdd">+1 min</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="tview hide" id="swView">
+          <div class="tleft"><div class="big sw" id="sDisp">00:00<small>.00</small></div></div>
+          <div class="tright">
+            <div class="ctl">
+              <span class="cbtn off" id="sLap">Lap</span>
+              <span class="cbtn go" id="sGo">Start</span>
+              <span class="cbtn" id="sReset">Reset</span>
+            </div>
+            <div class="laps glass hide" id="laps"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="pM">
+    <div class="inner">
+      <div class="music">
+        <div class="msetup" id="mSetup">
+          <h2>Spotify</h2>
+          <p class="mwarn hide" id="mFile">Spotify login needs this page opened from a web address (https), not from a downloaded file.</p>
+          <ol>
+            <li>Go to developer.spotify.com/dashboard and create an app.</li>
+            <li>Add this Redirect URI to the app, then save:</li>
+          </ol>
+          <div class="mred" id="mRed"></div>
+          <ol start="3"><li>Tick "Web API", copy the Client ID and paste it here:</li></ol>
+          <input id="mId" placeholder="Client ID" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <div class="ctl"><span class="cbtn go" id="mConnect">Connect</span></div>
+          <p class="mwarn hide" id="mErr"></p>
+        </div>
+        <div class="mplayer hide" id="mPlayer">
+          <img class="mart" id="mArt" alt="">
+          <div class="mbody">
+            <div class="mtitle" id="mTitle">&nbsp;</div>
+            <div class="martist" id="mArtist">&nbsp;</div>
+            <div class="mbar"><i id="mFill"></i></div>
+            <div class="mtimes"><span id="mPos">0:00</span><span id="mDur">0:00</span></div>
+            <div class="mctl">
+              <span class="cbtn" id="mPrev">&#9198;&#xFE0E;</span>
+              <span class="cbtn go" id="mPlay">Play</span>
+              <span class="cbtn" id="mNext">&#9197;&#xFE0E;</span>
+            </div>
+            <div class="msub" id="mSub"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="p4">
+    <div class="inner">
+      <div class="cal">
+        <div class="calcard glass">
+          <div class="calhead"><span class="nav" id="cPrev">‹</span><span id="cTitle" role="button"></span><span class="nav" id="cNext">›</span></div>
+          <div class="grid" id="cGrid"></div>
+        </div>
+        <div class="xmas glass">
+          <svg viewBox="0 0 48 56"><polygon points="24,6 36,22 12,22" fill="#4bc98a"/><polygon points="24,14 40,34 8,34" fill="#38b078"/><polygon points="24,24 44,48 4,48" fill="#2c9561"/><rect x="21" y="48" width="6" height="6" rx="1" fill="#8a5a3a"/><circle cx="24" cy="5" r="3" fill="#ffd05c"/><circle cx="20" cy="30" r="2" fill="#ff6b6b"/><circle cx="29" cy="40" r="2" fill="#ffd05c"/><circle cx="16" cy="43" r="2" fill="#ff6b6b"/></svg>
+          <div class="xl">Christmas</div>
+          <div class="xd" id="xDays">--</div>
+          <div class="xs" id="xSub">days to go</div>
+          <div class="xe" id="xExact"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="pN">
+    <div class="inner tt">
+      <div class="tth"><div class="ttdate" id="ndDate"></div><h2>Εορτολόγιο</h2></div>
+      <div class="ndcols">
+        <div class="ndcol">
+          <div class="ndcard glass" id="ndToday"></div>
+          <div class="ndcard glass small" id="ndTomorrow"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" id="pW">
+    <div class="inner">
+      <div class="wifi">
+        <div class="wqr empty" id="wQR">No Wi-Fi saved yet</div>
+        <div class="winfo">
+          <div class="wl">Wi-Fi · scan to join</div>
+          <div class="wname" id="wName">Not set up</div>
+          <div class="wsub" id="wSub">Tap Edit to add your network</div>
+          <div class="wpass" id="wPass"></div>
+          <div class="wbtns"><span class="btn" id="wEdit">Edit</span><span class="btn" id="wShow">Show password</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div id="dots"></div>
+<div id="fsHint">Tap anywhere for fullscreen</div>
+
+<div id="panel">
+  <h2>Settings</h2>
+  <input id="q" placeholder="Search a city" autocomplete="off">
+  <div id="results"></div>
+  <div>
+    <span class="btn" id="useGps">Use my location</span>
+    <span class="btn" id="uC">°C</span><span class="btn" id="uF">°F</span>
+    <span class="btn" id="h24">24h</span><span class="btn" id="h12">12h</span>
+  </div>
+  <div>
+    <span class="btn" id="stAn">Analog clock</span><span class="btn" id="stDg">Digital clock</span>
+  </div>
+  <div>
+    <span class="btn" id="nightOn">Night dim: on</span>
+    <span class="btn" id="fs">Fullscreen</span>
+    <span class="btn" id="close">Done</span>
+  </div>
+  <p class="hint">Swipe left/right to switch screens. Night dim darkens the screen 23:00–07:00. The layout drifts a few pixels every minute to prevent burn-in. Weather data: Open-Meteo.</p>
+</div>
+<div id="wpanel">
+  <h2>Wi-Fi for guests</h2>
+  <label for="wSsid">Network name</label>
+  <input id="wSsid" placeholder="Network name (SSID)" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <label for="wPw">Password</label>
+  <input id="wPw" placeholder="Password" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <label for="wSec">Security</label>
+  <select id="wSec"><option value="WPA">WPA / WPA2 / WPA3</option><option value="WEP">WEP</option><option value="nopass">No password</option></select>
+  <div><span class="btn" id="wHid">Hidden network: off</span></div>
+  <div><span class="btn on" id="wSave">Save</span><span class="btn" id="wCancel">Cancel</span></div>
+  <p class="hint">Saved only on this phone. Guests scan the code with their camera to join.</p>
+</div>
+<div id="dim"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const DEF = { name:'Chalkida', lat:38.4636, lon:23.5983, unit:'C', h24:true, night:true, face:'analog' };
+let S = Object.assign({}, DEF);
+try { Object.assign(S, JSON.parse(localStorage.getItem('deskclock2') || '{}')); } catch(e){}
+const save = () => { try { localStorage.setItem('deskclock2', JSON.stringify(S)); } catch(e){} };
+
+/* ---- weather icons ---- */
+const CLOUD = '<path d="M20 47h25a9.5 9.5 0 0 0 1.4-18.9A13.5 13.5 0 0 0 20.5 31 8 8 0 0 0 20 47z" fill="rgba(255,255,255,.92)"/>';
+const SUN = (cx,cy,r,ray) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#ffd05c"/>` + Array.from({length:8},(_,i)=>{
+  const a=i*Math.PI/4, x1=cx+Math.cos(a)*(r+4), y1=cy+Math.sin(a)*(r+4), x2=cx+Math.cos(a)*(r+4+ray), y2=cy+Math.sin(a)*(r+4+ray);
+  return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#ffd05c" stroke-width="3" stroke-linecap="round"/>`;}).join('');
+const MOON = '<path d="M40 14a18 18 0 1 0 12 30A15 15 0 0 1 40 14z" fill="#dfe6ff"/>';
+const RAIN = n => Array.from({length:n},(_,i)=>`<line x1="${24+i*9}" y1="49" x2="${21+i*9}" y2="56" stroke="#7cc4ff" stroke-width="3" stroke-linecap="round"/>`).join('');
+const ICONS = {
+  clear: s => s ? MOON : SUN(32,32,10,6),
+  mostly: s => s ? MOON+'<path d="M26 50h20a8 8 0 0 0 1-15.9A11 11 0 0 0 26 38a6 6 0 0 0 0 12z" fill="rgba(255,255,255,.92)"/>'
+                 : SUN(24,22,8,5)+'<path d="M26 52h21a8 8 0 0 0 1-15.9A11.5 11.5 0 0 0 26 40a6 6 0 0 0 0 12z" fill="rgba(255,255,255,.92)"/>',
+  partly: s => (s ? MOON.replace('M40 14','M32 10') : SUN(23,23,8,5)) + '<path d="M24 52h22a9 9 0 0 0 1.2-17.9A12.5 12.5 0 0 0 24 39a6.5 6.5 0 0 0 0 13z" fill="rgba(255,255,255,.92)"/>',
+  cloud: () => CLOUD,
+  fog: () => '<path d="M20 36h25a9 9 0 0 0 1-17.9A13 13 0 0 0 20.5 21 8 8 0 0 0 20 36z" fill="rgba(255,255,255,.8)"/>' +
+             [44,50,56].map((y,i)=>`<line x1="${16+i*4}" y1="${y}" x2="${48-i*4}" y2="${y}" stroke="rgba(255,255,255,.55)" stroke-width="3" stroke-linecap="round"/>`).join(''),
+  drizzle: () => CLOUD.replace('M20 47','M20 44') + RAIN(2),
+  rain: () => CLOUD.replace('M20 47','M20 44') + RAIN(3),
+  snow: () => CLOUD.replace('M20 47','M20 44') + [24,33,42].map(x=>`<circle cx="${x}" cy="54" r="2.4" fill="#fff"/>`).join(''),
+  storm: () => CLOUD.replace('M20 47','M20 42') + '<path d="M33 42l-6 10h5l-3 8 10-12h-5l3-6z" fill="#ffd05c"/>'
+};
+const CODE = c => c===0?'clear': c===1?'mostly': c===2?'partly': c===3?'cloud': c<=48?'fog': c<=57?'drizzle': c<=67?'rain': c<=77?'snow': c<=82?'rain': c<=86?'snow':'storm';
+const DESC = {clear:'Clear',mostly:'Mostly clear',partly:'Partly cloudy',cloud:'Overcast',fog:'Fog',drizzle:'Drizzle',rain:'Rain',snow:'Snow',storm:'Thunderstorm'};
+const icon = (code, night) => `<svg viewBox="0 0 64 64">${ICONS[CODE(code)](night)}</svg>`;
+const conv = c => S.unit === 'F' ? c * 9/5 + 32 : c;
+const deg = c => Math.round(conv(c)) + '°';
+
+
+/* ---- clock + greeting ---- */
+function greeting(h) {
+  return h < 5 ? 'Good night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : h < 22 ? 'Good evening' : 'Good night';
+}
+const NS = 'http://www.w3.org/2000/svg';
+(function buildDial() {
+  const svg = $('dial'); let h = '<circle cx="100" cy="100" r="98" fill="rgba(255,255,255,.10)" stroke="rgba(255,255,255,.30)" stroke-width="1.5"/>';
+  for (let i = 0; i < 60; i++) {
+    const a = i * Math.PI / 30, big = i % 5 === 0, r1 = big ? 86 : 91, r2 = 94.5, sx = Math.sin(a), cy = -Math.cos(a);
+    h += `<line x1="${(100 + r1 * sx).toFixed(2)}" y1="${(100 + r1 * cy).toFixed(2)}" x2="${(100 + r2 * sx).toFixed(2)}" y2="${(100 + r2 * cy).toFixed(2)}" stroke="#fff" stroke-opacity="${big ? .9 : .35}" stroke-width="${big ? 2 : .9}" stroke-linecap="round"/>`;
+  }
+  for (let n = 1; n <= 12; n++) {
+    const a = n * Math.PI / 6;
+    h += `<text x="${(100 + 69 * Math.sin(a)).toFixed(2)}" y="${(100 - 69 * Math.cos(a)).toFixed(2)}" text-anchor="middle" dominant-baseline="central" fill="#fff" fill-opacity=".92" font-size="17" font-weight="600" font-family="Inter,system-ui,sans-serif">${n}</text>`;
+  }
+  h += '<g id="hH"><line x1="100" y1="108" x2="100" y2="56" stroke="#fff" stroke-width="6" stroke-linecap="round"/></g>';
+  h += '<g id="hM"><line x1="100" y1="110" x2="100" y2="28" stroke="#fff" stroke-width="4" stroke-linecap="round"/></g>';
+  h += '<g id="hS"><line x1="100" y1="118" x2="100" y2="16" stroke="#ffb45c" stroke-width="1.8" stroke-linecap="round"/><circle cx="100" cy="100" r="5" fill="#ffb45c"/></g>';
+  svg.innerHTML = h;
+})();
+let lastT = '', lastD = '', lastG = '';
+function applyFace() { $('clock').classList.toggle('analog', S.face !== 'digital'); }
+function tick() {
+  const d = new Date();
+  let h = d.getHours(), mi = d.getMinutes(), sec = d.getSeconds(), m = String(mi).padStart(2,'0'), suffix = '';
+  const g = greeting(h);
+  // hands move every second
+  $('hH').setAttribute('transform', 'rotate(' + (((h % 12) + mi / 60) * 30).toFixed(1) + ' 100 100)');
+  $('hM').setAttribute('transform', 'rotate(' + ((mi + sec / 60) * 6).toFixed(1) + ' 100 100)');
+  $('hS').setAttribute('transform', 'rotate(' + (sec * 6) + ' 100 100)');
+  if (!S.h24) { suffix = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; } else h = String(h).padStart(2,'0');
+  const t = h + ':' + m + (suffix ? ' ' + suffix : '');
+  if (t !== lastT) { lastT = t; $('time').innerHTML = h + ':' + m + (suffix ? '<small>' + suffix + '</small>' : ''); $('dtime').textContent = t; }
+  if (g !== lastG) { lastG = g; $('greet').textContent = g; }
+  const ds = d.toLocaleDateString('en-GB', { weekday:'long', day:'numeric', month:'long' });
+  if (ds !== lastD) { lastD = ds; $('date').textContent = ds; }
+  const hr = d.getHours();
+  $('dim').style.opacity = (S.night && (hr >= 23 || hr < 7)) ? .75 : 0;
+}
+applyFace(); setInterval(tick, 1000); tick();
+[$('dialwrap'), $('time')].forEach(e => e.addEventListener('click', () => { S.face = S.face === 'digital' ? 'analog' : 'digital'; save(); applyFace(); paintBtns(); }));
+
+// anti burn-in drift
+setInterval(() => {
+  document.querySelectorAll('.inner').forEach(el => {
+    const x = Math.round((Math.random() - .5) * 14), y = Math.round((Math.random() - .5) * 14);
+    el.style.transform = `translate(${x}px,${y}px)`;
+  });
+}, 60000);
+
+/* ---- weather ---- */
+async function loadWeather() {
+  try {
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${S.lat}&longitude=${S.lon}` +
+      `&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day,precipitation,rain,showers` +
+      `&hourly=temperature_2m,weather_code,precipitation_probability,is_day` +
+      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunset` +
+      `&timezone=auto&forecast_days=5&wind_speed_unit=kmh`;
+    const r = await fetch(u); if (!r.ok) throw 0;
+    render(await r.json());
+  } catch (e) { $('meta').textContent = 'Weather unavailable. Retrying…'; }
+}
+function render(j) {
+  const c = j.current, night = c.is_day === 0;
+  // the model's weather code can say dry while it is actually raining: trust measured precipitation
+  let wcode = c.weather_code;
+  if (wcode < 51 && ((c.precipitation || 0) >= 0.1 || (c.rain || 0) >= 0.1 || (c.showers || 0) >= 0.1)) wcode = 61;
+  $('ico').innerHTML = icon(wcode, night);
+  $('temp').textContent = deg(c.temperature_2m);
+  $('meta').innerHTML = `<b>${DESC[CODE(wcode)]}</b>Feels like ${deg(c.apparent_temperature)}<br>H ${deg(j.daily.temperature_2m_max[0])} · L ${deg(j.daily.temperature_2m_min[0])}<br>${Math.round(c.relative_humidity_2m)}% humidity · ${Math.round(c.wind_speed_10m)} km/h` + (j.daily.sunset ? `<br><span class="sun">Sunset ${j.daily.sunset[0].slice(11,16)}</span>` : '');
+  $('loc').textContent = S.name;
+  { const k = CODE(wcode); document.documentElement.dataset.mood = night ? 'night' : (k === 'rain' || k === 'drizzle' || k === 'storm' || k === 'snow') ? 'rain' : (k === 'cloud' || k === 'fog') ? 'cloud' : 'day'; }
+
+  const nowH = c.time.slice(0,13);
+  let i0 = j.hourly.time.findIndex(t => t.slice(0,13) >= nowH); if (i0 < 0) i0 = 0;
+  let html = '';
+  for (let k = 1; k <= 5; k++) {
+    const i = i0 + k * 2; if (i >= j.hourly.time.length) break;
+    html += `<div class="cell glass"><div class="l">${j.hourly.time[i].slice(11,13)}:00</div>${icon(j.hourly.weather_code[i], j.hourly.is_day[i] === 0)}` +
+            `<div class="t">${deg(j.hourly.temperature_2m[i])}</div><div class="s">${j.hourly.precipitation_probability[i] ?? 0}% rain</div></div>`;
+  }
+  $('hourly').innerHTML = html;
+
+  let dh = '';
+  for (let i = 0; i < j.daily.time.length; i++) {
+    const day = i === 0 ? 'Today' : new Date(j.daily.time[i] + 'T12:00').toLocaleDateString('en-GB', { weekday:'short' });
+    dh += `<div class="drow"><span class="dn">${day}</span>${icon(j.daily.weather_code[i], false)}<span class="dr">${j.daily.precipitation_probability_max[i] ?? 0}% rain</span>` +
+          `<span class="dt">${deg(j.daily.temperature_2m_max[i])}<i>${deg(j.daily.temperature_2m_min[i])}</i></span></div>`;
+  }
+  $('daily').innerHTML = dh;
+}
+loadWeather(); setInterval(loadWeather, 15 * 60 * 1000);
+
+const GM = ["Ιανουαρίου","Φεβρουαρίου","Μαρτίου","Απριλίου","Μαΐου","Ιουνίου","Ιουλίου","Αυγούστου","Σεπτεμβρίου","Οκτωβρίου","Νοεμβρίου","Δεκεμβρίου"];
+const GD = ["Κυριακή","Δευτέρα","Τρίτη","Τετάρτη","Πέμπτη","Παρασκευή","Σάββατο"];
+/* ---- Greek name days (Εορτολόγιο) ---- */
+// Fixed-date names by month/day. Easter-linked names are added below from the Orthodox Easter date.
+const ND = [
+/* Ιαν */ [
+ "Βασίλειος, Βασίλης, Βάσος, Βασίλας, Μπίλης, Λάκης, Βασιλεία, Βασιλική, Βάσω, Βάσια, Βασιλίνα, Εμμέλεια, Τηλέμαχος",
+ "Σεραφείμ, Σεραφειμία, Σεραφείμα, Σεραφίνα, Σίλβεστρος, Σιλβέστρης, Σίλβα",
+ "Γενοβέφα, Γενεβιέβη", "",
+ "Θεώνη, Θεωνάς, Θεόπεμπτος, Θεόπεμπτη, Συγκλητική",
+ "Φώτιος, Φώτης, Φωτεινός, Φωτεινή, Φανή, Φένια, Φώτω, Φώφη, Φωτούλα, Θεοφάνης, Φάνης, Θεοφανία, Ιορδάνης, Ιορδάνα, Ουρανία, Ράνια",
+ "Ιωάννης, Γιάννης, Γιάγκος, Ζαν, Ιωάννα, Γιάννα, Γιαννούλα, Ζαννέτα, Πρόδρομος, Προδρομάκης, Μάκης",
+ "Αγάθων, Βασίλισσα, Κέλσιος, Δομινίκη, Δομνίκη, Δομήνικος, Παρθένα, Έλσα, Νένα",
+ "", "",
+ "Θεοδόσιος, Θεοδόσης, Δόσιος, Δόσης, Τεό",
+ "Τατιανή, Τατιάνα, Τάτια, Τάνια, Μέρτιος, Μυρτιά, Μυρτούλα",
+ "Ερμύλλος, Ερμίλλος, Ερμύλλη, Ερμύλα",
+ "Νίνα, Νίνας", "", "Δανάη, Δαν",
+ "Αντώνιος, Αντώνης, Τόνης, Νάκος, Αντώνας, Αντωνάκος, Τόνυ, Αντωνία, Αντωνούλα, Τόνια, Θεοδόσιος, Θεοδόσης",
+ "Αθανάσιος, Θανάσης, Νάσος, Σάκης, Θάνος, Θανάσος, Αθανασία, Νάσια, Νάνσυ, Θανασούλα, Κύριλλος, Κυριλλία",
+ "Ευφρασία, Μακάριος, Μακάρης, Μακαρία, Μακάρω",
+ "Ευθύμιος, Ευθύμης, Θύμιος, Θέμης, Ευθυμία, Ευθυμούλα, Θύρσος, Φαβιανός",
+ "Αγνή, Αγνούλα, Ευγένιος, Ευγένης, Μάξιμος, Μάξιμη, Μάξιμα, Νεόφυτος, Νεοφυτία, Πάτροκλος, Πατροκλής",
+ "Αναστάσιος, Τάσος, Αναστάσης, Ανέστης, Αναστασία, Τασούλα, Τιμόθεος, Τίμος, Τίμης, Τιμοθέα",
+ "Αγαθάγγελος, Κλήμης, Κλημεντίνη, Διονύσιος, Διονύσης, Νιόνιος, Νύσης, Διονυσία",
+ "Ζωσιμάς, Ζωσιμίνα, Ξένη, Ξένια, Ξένος, Φίλωνας, Νεόφυτος, Νεοφυτία",
+ "Γρηγόρης, Γρηγόριος, Γόλης, Γρηγορία, Μαργαρίτα, Ρίτα, Μαργαρίτης",
+ "Ξενοφών, Ξενοφώντας, Φώντας, Ξενοφούλα, Ξένια",
+ "Χρυσόστομος, Χρυσοστόμης, Χρυσοστόμη, Χρυσοστομία",
+ "Παλλάδιος, Παλάδιος, Παλλάδης, Χάρις",
+ "Βαρσιμαίος, Βαρσάμης, Βαρσαμία, Βαλσάμω",
+ "Αρχοντής, Αρχοντίων, Αρχοντία, Αρχοντούλα, Μαυρουδής, Χρυσή, Χρύσα, Χρυσούλα, Αύρα",
+ "Κύρος, Κύρης, Ευδοξία, Ευδοξούλα, Δόξα, Δοξούλα"],
+/* Φεβ */ [
+ "Τρύφων, Τρύφωνας, Τρυφωνία, Φιλικητάτη",
+ "Υπαπαντή, Μαρουλία, Μαρούλα, Ρούλα",
+ "Σταμάτης, Σταμάτιος, Στάμος, Σταματία, Μάτα, Ματούλα, Σταματίνα, Συμεών, Σύμος, Συμεωνή",
+ "Ιάσιμος, Σίμος, Ισιδώρα, Δώρα, Ισίδωρος, Σιδέρης",
+ "Αγαθή, Αγαθώ, Αγαθούλα, Αγαθία",
+ "Φώτιος, Φώτης, Φωτεινός, Φωτεινή, Φανή, Φένια, Φώτω, Φώφη, Φωτούλα",
+ "Παρθένιος, Παρθένης, Παρθενία, Παρθενόπη, Λουκάς, Λουκία, Λουκίτσα",
+ "Ζαχαρίας, Ζάχαρης, Ζάκης, Ζαχαρούλα, Ζαχάρω, Μάρθα",
+ "Μάρκελος, Παγκράτιος, Παγκρατία, Νικηφόρος, Νικηφορία",
+ "Χαράλαμπος, Χαρίλαος, Χαραλάμπης, Χάρης, Χάμπος, Λάμπης, Λάμπος, Μπάμπης, Χαραλαμπία, Λαμπή, Λάμπω, Χαρά, Χαρούλα",
+ "Βλάσιος, Βλάσης, Βλασία, Θεοδώρα, Δώρα, Ντόρα, Αυγή, Αυγούλα",
+ "Μελέτιος, Μελέτης, Μελετία, Πλωτίνος, Πλωτίνη",
+ "Πρίσκιλλα, Μαρτινιανός",
+ "Βαλεντίνη, Βαλεντίνα, Ντίνα, Βαλεντίνος, Ντίνος",
+ "Ευσεβεία, Σέβη, Ευσέβιος, Χλόη",
+ "Πάμφιλος, Παμφίλη, Σέλευκος",
+ "Θεόδωρος, Θοδωρής, Θόδωρος, Τεό, Θεοδώρα, Δώρα, Ντόρα, Πουλχερία",
+ "Αγαπητός, Λέων, Λέοντας",
+ "Φιλόθεος, Φιλοθέη, Φιλοθέα", "", "",
+ "Θαλάσσιος, Θάλασσα, Θαλασσινή",
+ "Πολύκαρπος, Πολυκάρπης, Πολυκαρπία, Πολυχρόνης, Πολυχρόνιος, Χρόνης, Πολυχρονία",
+ "",
+ "Ρηγίνη, Ρηγίνα, Ρεγίνα, Ρήγας, Ταράσιος, Ταρασία",
+ "Ανατολή, Πορφύριος, Πορφυρία, Σεβαστιανός, Σεβαστός, Σέβης, Φωτεινή, Φώτιος",
+ "Ασκληπιός, Ασκληπιάς, Νήσιος",
+ "Κύρα, Κυρά, Μαριάννα", ""],
+/* Μαρ */ [
+ "Ευδοκία, Ευδοκούλα, Εύη, Παράσχος, Πάρης, Χαρίσιος, Ρωξάνη",
+ "Ευθαλία, Θάλεια, Τρωάδιος, Τρωάς",
+ "Κλεόνικος, Κλεονίκη, Νίκη, Θεοδώρητος",
+ "Γεράσιμος, Μάκης, Μίκης, Γερασιμούλα",
+ "Αρχέλαος, Ευλόγιος, Ευλογία, Ευλογούλα, Κόνων",
+ "Ησύχιος, Ησύχης, Ησυχία",
+ "Ευγένιος, Ευγένης",
+ "Ερμής, Θεοφύλακτος, Φυλακτός, Θεοφύλακτη",
+ "Αέτιος, Αετός, Βιβιανός, Βιβιάνα, Ηλιανή, Λιάνα, Λυσίμαχος, Ξάνθος, Ξανθή, Ξανθούλα, Σμαράγδα, Φιλοκτήμων, Σαράντης, Σαράντος, Σαράντω",
+ "",
+ "Θαλής, Θάλεια, Θεοδώρα, Δώρα, Ντόρα, Σαβίνα, Σωφρόνιος, Σωφρονία",
+ "Θεοφάνης, Φάνης, Θεοφανία, Φάνια, Φανή, Φένια, Φανούλα",
+ "Λέανδρος, Μάριος",
+ "Βενέδικτος, Βενεδίκτη, Ευφράσιος, Ματίλντα, Τίτα",
+ "Αγάπιος",
+ "Χριστόδουλος, Χριστοδούλη, Ιουλιανός",
+ "Αλέξιος, Αλέξης, Αλέκος, Αλεξία, Αλέξα",
+ "Εδουάρδος, Έντυ",
+ "Χρυσάνθη, Χρύσανθος, Δάρα",
+ "Κλώντια, Ροδιανός, Ροδή, Ροδία",
+ "",
+ "Δρόσος, Δροσίδα, Δροσούλα, Δροσία",
+ "", "",
+ "Ευάγγελος, Βαγγέλης, Βάγγος, Αγγελής, Ευαγγελία, Βαγγελιώ, Εύα, Κέλλυ, Αγγελική, Άντζελα, Άντζυ, Αγγέλα, Άγγελος",
+ "Πούλιος, Σύλα, Σύλλας",
+ "Φιλητός, Φιλήτα, Λυδία, Λήδα, Μακεδόνιος, Μακεδονία, Ματρώνα",
+ "", "", "",
+ "Υπάτιος, Ύπατος"],
+/* Απρ */ [
+ "",
+ "Τίτος, Τίτης, Τίτα",
+ "Ιλλύριος, Λύρος, Ιλλυρία, Λύρα",
+ "",
+ "Αργυρώ, Αργυρή, Ρούλα, Δάφνη",
+ "Ευτυχία, Ευτυχούλα, Έφη, Ευτύχιος, Ευτύχης",
+ "", "",
+ "Ευψύχιος, Ευψυχία, Ψυχούλα",
+ "Μάξιμος, Μάξιμη, Αναξιμένης, Δημοσθένης, Δήμος, Διονύσιος, Διονύσης",
+ "Αντίπας, Αντύπας",
+ "Ακάκιος, Κάκι, Ανθούσα, Νεόφυτος",
+ "Γερόντιος, Μαρτίνος, Μαρτίνα, Τίνα",
+ "Αρίσταρχος, Θωμαΐς, Σάββας, Σαββούλα, Λαμπροτρίτη, Ραφαέλα",
+ "Λεωνίδας, Λεωνίδης, Λεώ, Κρήσκης, Θεοχάρης, Χαρούλα",
+ "Γαληνός, Γαλήνη, Νίκη, Καλλίς, Κάλλι, Χιονία",
+ "", "",
+ "Φιλίππα, Φιλιώ",
+ "Ζακχαίος, Ζάχος",
+ "Αλεξάνδρα, Αλεξία, Αλέξω, Αλέκα, Σάντρα, Σάσα, Ιανουάριος, Φαίστος",
+ "Νέαρχος, Ναθαναήλ, Ναθάνης",
+ "Γεώργιος, Γιώργος, Γιώργης, Γεωργία, Γεωργούλα, Γωγώ, Γεωργιάννα",
+ "Αχιλλέας, Δούκας, Βαλεντίνη, Ντίνα, Ελισάβετ, Ελίζα",
+ "Νίκη, Μάρκος, Μαρκούλης, Μαρκία, Μαρκούλα",
+ "Γλαφυρός, Γλαφύρα",
+ "",
+ "Μάγνος, Μάγνα",
+ "Ιάσων, Ιάσονας, Σωσίπατρος, Σωπάτρα, Πάτρα, Πατρούλα, Κέρκυρα",
+ "Αργυρή, Αργυρώ, Ρούλα, Ασημάκης, Ασημίνα, Μαλαματή"],
+/* Μαΐ */ [
+ "Ιερεμίας, Πανάρετος, Παναρέτη, Ισιδώρα, Δώρα, Φιλόσοφος, Φιλοσοφία",
+ "Αθανάσιος, Θανάσης, Νάσος, Σάκης, Θάνος, Θανάσος, Αθανασία, Νάσια, Νάνσυ, Θανασούλα",
+ "Μαύρος, Μαύρα, Μαυρούλα, Ροδόπη, Βηθεσδά",
+ "Πελαγία, Πελαγούλα, Πελάγιος, Ιλάριος, Μελής",
+ "Ειρήνη, Ρένα, Ρήνα, Ρηνιώ, Ρηνούλα, Ειρηναίος, Ρένος, Ειρηναία, Εφραίμ",
+ "Σεραφείμ, Σεραφειμία, Σεραφείμα, Σεραφίνα, Ιώβ, Ιωβία",
+ "",
+ "Αρσένιος, Αρσένης, Αρσενία, Αρσινόη, Θεολόγος, Θεολογία",
+ "Χριστόφορος, Χριστοφόρης, Φόρης, Χριστοφία, Ησαΐας",
+ "Σίμων",
+ "Αρμόδιος, Μεθόδιος, Αργύρης, Αργυρή, Ρούλα, Αργυρώ, Ασημίνα, Ολυμπία",
+ "Επιφάνιος, Επιφανία, Θεόδωρος, Θοδωρής, Θεοδώρα, Δώρα, Ντόρα",
+ "Γλυκερία, Σέργιος, Σεργία",
+ "Αριστοτέλης, Τέλης, Θεράπων, Ισιδώρα, Δώρα, Ισίδωρος, Σιδέρης",
+ "Αχίλλιος, Αχιλλέας, Παχώμιος, Καλή, Κάλη",
+ "",
+ "Ανδρόνικος, Ανδρονίκη, Ιουνία, Σόλων, Σόλωνας",
+ "Ιουλία, Ιουλιανή, Γιούλα, Ιούλιος, Γαλάτεια",
+ "Πατρίκιος, Πάτρικ, Πατρικία, Θεόγνωστος",
+ "Θαλλελαίος, Θαλής, Λυδία, Λήδα, Λύδα",
+ "Κωνσταντίνος, Κώστας, Κωστής, Κωνσταντίνα, Κωνσταντία, Κωστούλα, Ντίνα, Ελένη, Έλενα",
+ "Αιμιλία, Εμιλία, Έμμα, Αιμίλιος, Κόδρος",
+ "",
+ "Παλλαδία, Παλλάδα, Μαρκιανή, Φωτεινή, Φώτω",
+ "",
+ "Αλφαίος, Καρπός, Συνέσιος",
+ "Αλύπιος, Αλυπία, Θεράπων",
+ "Διοσκουρίδης, Διόσκορος",
+ "Θεοδοσία, Θεοδόσω, Ολιβία, Υπομονή",
+ "Εμμέλεια",
+ "Ερμείας, Ερμεία, Μάγια"],
+/* Ιουν */ [
+ "Ευέλπιστος, Ευελπίστη, Ιέραξ, Πύρρος, Θεσπέσιος",
+ "Μαρίνος, Νικηφόρος, Νικηφορία",
+ "Ιερία, Υπατία, Υπατή",
+ "Μάρθα",
+ "Δωροθέα, Δωρόθεος, Πλούταρχος, Κύνθια, Απόλλωνας, Νίκανδρος",
+ "Ιλαρίων, Ιλαρίωνας, Ιλαρία",
+ "Ζηναΐς, Παναγής, Πανάγος, Σεβαστιανή, Σεβαστή, Αγαμέμνονας",
+ "Καλλιόπη, Πόπη, Κάλια, Ναυκράτιος",
+ "Ροδάνθη, Ροζάνθη",
+ "",
+ "Βαρθολομαίος, Βαρνάβας, Λουκάς, Λουκία, Ζαφειρία, Ζαφείρης",
+ "Ονούφριος, Ονούφρης",
+ "Τριφύλλιος",
+ "Ελισσαίος, Ελισώ, Νήφων",
+ "Αυγουστίνος, Αύγουστος, Αυγούστα, Βίτων, Ιερώνυμος, Μόνικα",
+ "Μνημόνιος, Τύχων, Τίχων",
+ "Ισμαήλ, Φήλιξ, Φίλιξ",
+ "Έρασμος, Λεόντιος, Λεοντία, Αλίνα, Αλένα",
+ "Παΐσιος, Ιούδας, Ζώσιμος, Ζώσης, Ζωσιμαία",
+ "Μεθόδιος, Έκτορας",
+ "Αφροδίσιος, Αφροδισία",
+ "Ζήνα, Ζένια, Ζηνάς, Ευσεβεία, Ευσέβιος",
+ "Αριστοκλής, Αγριππίνα, Λούλα",
+ "Ερρίκος, Έρικ",
+ "Λίβιος, Λίβας, Έρως, Έρωτας, Φεβρωνία",
+ "Μακάριος, Μακάρης, Μακαρία",
+ "Πιερής, Πιέρος, Πιέριος, Πιερία, Σαμψών",
+ "Ανάργυρος, Γερμανός",
+ "Πέτρος, Πετράκης, Πέτρα, Πετρούλα, Πετρία, Παύλος, Πώλ",
+ "Απόστολος, Τόλης, Αποστόλης, Αποστολία, Λία, Αποστολίνα, Μελίτων"],
+/* Ιουλ */ [
+ "Ανάργυρος, Αναργυρούλα, Δαμιανός, Δαμιανή, Κοσμάς, Μαυρίκιος",
+ "Ιουβενάλιος, Ιουβεναλία",
+ "Ανατόλιος, Υάκινθος, Υακίνθη",
+ "",
+ "Λαμπαδός, Λαμπαδία",
+ "Λύκιος, Λυκία, Σάτυρος",
+ "Κυριακή, Κική, Κίκα, Κορίνα, Κούλα, Οδυσσέας",
+ "Θεόφιλος, Θεοφίλη, Φιλιώ, Προκόπιος, Προκόπης, Προκοπία",
+ "Παγκράτιος, Παγκρατία",
+ "Αμαλία, Αμελί",
+ "Ευφημία, Εύφη, Ευφούλα, Εύφημος, Όλγα",
+ "Βερονίκη, Βερόνικα, Βέρα, Παΐσιος, Ιλάριος",
+ "Σάρα, Σάρρα, Ηλιόφωτος",
+ "Νικόδημος, Ακύλας",
+ "Βλαδίμηρος, Κήρυκος, Ιουλίτα",
+ "",
+ "Μαρίνα, Μαρίνος, Αλίκη, Αλεξάνδρα, Αλεξία, Αλέκα",
+ "Αιμιλιανή, Αιμιλία, Αιμιλιανός, Αιμίλιος",
+ "Γαρυφαλλιά, Δίας, Μακρίνα",
+ "Ηλίας, Λιάκος, Λίας, Ηλιάνα, Λιάνα",
+ "",
+ "Μαγδαληνή, Μάγδα, Μαγδαλένα, Μαρκέλλα, Μαρκέλα",
+ "",
+ "Χριστίνα, Χριστιάνα, Χρίστα, Χρίστη, Αθηναγόρας",
+ "Άννα, Αννίτα, Ανναμαρία, Άννη, Ευπραξία",
+ "Ερμόλαος, Παρασκευή, Εύη, Βούλα, Βιβή, Βέτη, Παρασκευούλα, Πάρις",
+ "Παντελεήμων, Παντελής, Παντελάκης, Παντελίνα",
+ "Ακάκιος, Κάκι, Αυξέντιος, Δρόσος, Δροσούλα",
+ "Θεόδοτος, Θεοδότη, Καλλίνικος",
+ "Ανδρόνικος, Ανδρονίκη, Σιλουανός, Κρήσκης",
+ "Ευδόκιμος, Ιωσήφ, Σήφης, Ιωσηφίνα, Φρειδερίκος"],
+/* Αυγ */ [
+ "Ελέσα, Εύκλεος, Ευκλεή, Μάρκελος, Σολομονή, Κασσάνδρα",
+ "Ιουστινιανός",
+ "Ολύμπιος, Σαλώμη, Σαλώμα",
+ "Μαξιμιλιανός, Ξακουστός",
+ "Νόννα, Νόνα",
+ "Σωτήριος, Σωτήρης, Σώτος, Σωτηρία, Σωτήρω, Ευμορφία",
+ "Αστέριος, Αστέρης, Αστερία, Αστρινή, Νικάνωρ",
+ "Μύρων, Μύρωνας, Μύρα, Τριαντάφυλλος, Φύλλης, Τριανταφυλλιά",
+ "",
+ "Ηρώ, Ήρων, Λαυρεντία, Λώρα, Λάουρα, Λαυρέντιος, Ιππόλυτος, Ιππολύτη",
+ "Εύπλους",
+ "", "", "",
+ "Μαρία, Μαίρη, Μάρω, Παναγιώτης, Πάνος, Παναγής, Τάκης, Παναγιώτα, Γιώτα, Παναγιούλα",
+ "Αλκιβιάδης, Άλκης, Γεράσιμος, Μάκης, Διομήδης",
+ "Λευκοθέα, Μύρων, Μύρα, Στράτος, Στράτων, Στρατία",
+ "Αρσένιος, Λαύρος, Λάουρα, Φλώρα, Φλωρή",
+ "",
+ "Ηλιόδωρος, Ηλιοδώρα, Θεοχάρης, Χαρούλα, Σαμουήλ",
+ "",
+ "Αγαθόνικος, Θεοπρέπιος",
+ "",
+ "Κοσμάς, Αιτωλία, Ευτυχία, Έφη, Ευτύχιος, Ευτύχης",
+ "Βαρθολομαίος, Τίτος, Τίτης, Τίτα",
+ "Αδριανή, Αδριανός, Ναταλία, Νατάλι",
+ "Αρκάδιος, Λιβέριος, Φανουρία",
+ "Δάμων",
+ "",
+ "Αλέξανδρος, Αλέκος, Αλέξης, Αλεξάνδρα, Αλεξία, Αλέκα, Ευλάλιος",
+ ""],
+/* Σεπ */ [
+ "Αδαμάντιος, Αδάμος, Αδάμας, Διαμαντής, Αδαμαντία, Αμάντα, Διαμάντω, Αθηνά",
+ "Μάμας",
+ "Άνθιμος, Άνθιμη, Αριστέα, Αρίστη, Αρχοντής, Αρχοντία",
+ "Ερμιόνη, Μωυσής, Μωσής, Ροζαλία, Ρόζα, Ωκεανός",
+ "Ζαχαρίας, Ζάχαρης, Ζάκης, Ζαχαρούλα",
+ "Βίβος, Βιβή, Ευδόξιος, Λιγερή",
+ "Κασσιανή, Κάσσυ, Κασσιανός, Κάσσιος, Σώζων",
+ "Δέσποινα, Δέσπω, Ντέπη, Πέπη, Τσαμπίκα, Μίκα, Τσαμπίκος",
+ "Ιωακείμ, Ιωακειμάκης, Μάκης, Κιάρα",
+ "Κλήμης, Κλημεντίνη, Μηνοδώρα, Μητροδώρα, Πουλχερία",
+ "Ευανθία, Εύα, Ευάνθης, Ευφρόσυνος",
+ "",
+ "Αριστείδης, Αρίστος, Άρης, Αριστέα, Κορνήλιος, Κορνηλία",
+ "Σταύρος, Σταυριανός, Σταυράκης, Σταυρούλα, Σταυριανή, Σταυρίνα, Θεοκλής",
+ "Βησσαρίων, Νικήτας, Νικήτη",
+ "Ευφημία, Εύφη, Εύφημος, Λουντμίλα, Μελιτινή",
+ "Σοφία, Σόνια, Σοφιανή, Σόφη, Σοφίνα, Φιφή, Σοφούλα, Αγάπη, Ελπίδα, Πίστη",
+ "Αριάδνη, Ευμένιος, Ευμενία, Κάστωρ",
+ "Σαββάτιος, Σαββάτης",
+ "Ευστάθιος, Στάθης, Σταθάκος, Ευσταθία, Θεόπιστος",
+ "Ίωνας, Ιωνάς, Ίων, Ιωνία",
+ "Ζωγραφιά, Λουίζα, Φωκάς, Φώκης",
+ "Ξανθίππη, Ξανθή, Ξάνθιππος, Πολυξένη, Ξένη, Ξένια, Ραΐς, Ίρις",
+ "Θέκλα, Κόπρος, Μυρσίνη, Μυρτώ, Μυρτιά, Μύρτα",
+ "Ευφροσύνη, Φρόσω, Φροσούλα, Έφη",
+ "Θεολόγος, Θεολογία",
+ "Ακυλίνα, Επίχαρις, Ζήνων, Καλλίστρατος",
+ "Χαρίτων, Χαρίτωνας, Χαρίτος",
+ "Κυριάκος",
+ "Στρατόνικος, Στράτος, Στρατής"],
+/* Οκτ */ [
+ "Ανανίας, Νίνος, Θηρέσιος, Ρωμανός, Ρωμάνα",
+ "Κυπριανός, Ιουστίνη, Ιούστα, Ιουστίνα",
+ "Διονύσιος, Διονύσης, Νιόνιος, Νύσης, Ντένης, Διονυσία, Διονυσούλα",
+ "Βερίνα, Βέρα, Ιερόθεος, Καλλισθένης",
+ "Χαριτίνη, Χαρίτη, Τίνα, Χαρά, Μεθοδία, Ερμογένης",
+ "Θωμάς, Τομ, Θωμαή",
+ "Σέργιος, Σεργία, Βάκχος, Πολυχρόνης, Πολυχρόνιος, Πολυχρονία",
+ "Πελαγία, Πελαγούλα, Πελάγιος",
+ "Αβραάμ, Λωτ",
+ "Ευλάμπιος, Λάμπης, Ευλαμπία, Λαμπή, Λάμπω",
+ "",
+ "Ανδρομάχη, Μάχη, Ανδρόμαχος, Συμεών, Σύμος",
+ "Καρπός, Αγαθονίκη, Χρυσή, Χρύσα, Χρυσούλα, Φλωρεντία",
+ "Γερβάσιος, Ναζάριος, Ιγνάτιος, Ιγνάτης, Ιγνατία",
+ "Λουκιανός, Λουκιανή",
+ "",
+ "Αντίγονος, Ευπρέπιος",
+ "Λουκάς, Λουκία, Λουκίτσα, Μαρίνος",
+ "Κλεοπάτρα, Κλειώ, Πάτρα, Φήλιξ",
+ "Αρτέμιος, Αρτέμης, Άρτεμις, Αρτεμισία, Γεράσιμος, Μάκης",
+ "Ευκράτης, Ούρσουλα, Σωκράτης, Χριστόδουλος",
+ "Αβέρκιος",
+ "Ιάκωβος, Ιακωβίνα",
+ "Σεβαστιανή, Σεβαστή, Σέβη",
+ "Χρυσάνθη, Χρυσάφιος, Χρυσάφης",
+ "Δημήτριος, Δημήτρης, Μίμης, Τζίμης, Μήτσος, Δήμητρα",
+ "Νέστορας, Νέστωρ, Νεστορία",
+ "Νεφέλη, Ευνίκη",
+ "Αβραάμ, Μελίνα, Μελιτίνη, Αναστασία, Νατάσα",
+ "Απολλωνία, Αστέριος, Αστέρης, Ζηνοβία, Ζήνα",
+ "Απελλής, Αμπλίος, Νάρκισσος, Αριστόβουλος, Στρατονίκη"],
+/* Νοε */ [
+ "Κοσμάς, Δαμιανός, Δαμιανή, Ανάργυρος, Δαβίδ, Διόνυσος",
+ "Ακίνδυνος, Ανεμπόδιστος, Αφθόνιος, Ελπιδοφόρος, Πήγασος",
+ "",
+ "Ερμαίος, Ιωαννίκιος, Ιωανίκιος",
+ "Γαλακτίων, Γαλάτιος, Επιστήμη, Σιλβανός",
+ "Λεονάρδος",
+ "Αθηνόδωρος, Ερνέστος, Θεαγένης",
+ "Μιχαήλ, Μιχάλης, Μιχαέλα, Ταξιάρχης, Αγγελική, Άγγελος, Αγγελής, Άντζελα, Γαβριήλ, Ραφαήλ",
+ "Νεκτάριος, Νεκτάρης, Νεκταρία, Ελλάδιος, Θεόκτιστος, Θεοκτίστη",
+ "Αρσένιος, Εραστός, Ηρωδίων",
+ "Μηνάς, Βικέντιος, Βικτωρία, Βίκτωρ, Δράκων",
+ "Νείλος",
+ "Δαμασκηνός, Χρυσόστομος, Χρυσοστομία",
+ "Γρηγόρης, Γρηγόριος, Γρηγορία, Φίλιππος, Φιλιππάκης",
+ "",
+ "Ιφιγένεια, Ματθαίος, Μαθιός",
+ "Γεννάδιος",
+ "Πλάτωνας, Πλάτων",
+ "",
+ "Δεναχίς",
+ "Μαρία, Μαργέτα, Μαριέττα, Μάρω, Μαρίκα, Μαριγώ, Μαρούλα, Μαρίτσα, Μανιώ",
+ "Βαλέρια, Βάλια, Βαλέριος, Σεσίλια, Κεκίλια, Φιλήμων",
+ "Αμφιλόχιος, Έλενος",
+ "",
+ "Αικατερίνη, Κατερίνα, Κατίνα, Κάτια, Καίτη, Ρίνα, Μερκούριος",
+ "Στυλιανός, Στέργιος, Στέλιος, Στελής, Τέλης, Στέλα, Στυλιανή, Στέλλα",
+ "",
+ "Ειρήναρχος",
+ "Φαίδρα, Φιλούμενος, Φίλος, Φιλουμένη, Φιλομίνα",
+ "Ανδρέας, Αντρέας, Ανδρίκος, Ανδριάνα, Ανδρούλα, Ανδριανή"],
+/* Δεκ */ [
+ "Θεόκλητος, Θεοκλήτη, Ναούμ, Φιλάρετος, Αρετή, Αρετούσα",
+ "Μερόπη, Μυρόπη, Σολομών, Σόλων, Σολομωντία, Πορφύριος",
+ "Γλυκέριος",
+ "Βαρβάρα, Ρούλα, Βαρβάρω, Βαρβαρούλα, Σεραφείμ, Σεραφειμία",
+ "Διογένης, Σάββας, Σαββούλης, Σαββούλα",
+ "Νικόλαος, Νικόλας, Νίκος, Νικολής, Νικολάκης, Νικολέττα, Νικολίνα, Νικολέτα",
+ "Αμβρόσιος, Αμβροσία",
+ "Πατάπιος",
+ "Άννα, Αννίτα, Αννέτα, Ανναμαρία, Άννη",
+ "", "",
+ "Σπυρίδων, Σπυρίδωνας, Σπύρος, Σπυρέτος, Σπυράκης, Σπυριδούλα, Σπυρούλα",
+ "Ευστράτιος, Ευστράτης, Στρατής, Στράτος, Ευστρατία, Αυξέντιος, Ορέστης, Ορεστία, Ευγένιος, Λουκία, Άρης",
+ "Αρριανός, Αριάνα, Λευκή, Λεύκιος",
+ "Ελευθερία, Ρία, Λευτερία, Ελευθέριος, Λευτέρης, Λεφτέρης, Ανθή, Ανθούλα",
+ "Θεοφανώ, Μόδεστος",
+ "Δανιήλ, Δανιέλα, Ντάνιελ, Ανανίας, Αζαρίας, Μισαήλ, Διονύσιος",
+ "Σεβαστιανός, Σεβαστός, Σέβης, Φλώρα, Φλώρος",
+ "Αγλαΐα, Άρης",
+ "Ιγνάτιος, Ιγνάτης, Ιγνατία",
+ "Θεμιστοκλής, Θέμης, Θεμιστοκλεία, Θέμις, Ιουλία, Ιουλιανή, Γιούλα",
+ "Αναστασία, Νατάσα, Νανά, Τασία, Τάσα, Ζωΐλος",
+ "Νήφων",
+ "Ευγενία, Ευγενούλα, Τζένη, Ευγενίκη",
+ "Χρήστος, Εμμανουήλ, Μανώλης, Μάνος, Μανούσος",
+ "Εμμανουήλ, Μανώλης, Μάνος, Μανούσος, Εμμανουέλα, Μανουέλα",
+ "Στέφανος, Στέφος, Στεφανής, Στεφανία, Στέφη, Στεφάνα, Μαυρίκιος",
+ "Δόμνα, Θεόφιλος, Θεοφίλη, Φιλιώ, Μυγδόνιος",
+ "Βενιαμίν",
+ "Ανύσιος, Ανυσία, Γεδεών, Φιλέταιρος",
+ "Μελανία, Μέλανυ, Μελανή"]
+];
+const GREEK_MONTHS = ["Ιανουαρίου","Φεβρουαρίου","Μαρτίου","Απριλίου","Μαΐου","Ιουνίου","Ιουλίου","Αυγούστου","Σεπτεμβρίου","Οκτωβρίου","Νοεμβρίου","Δεκεμβρίου"];
+// names tied to Orthodox Easter (days from Easter Sunday)
+const MOVABLE = { '-43':['Θεόδωρος','Θεοδώρα','Θοδωρής'], '-35':['Γρηγόρης','Γρηγόριος','Γρηγορία'], '-8':['Λάζαρος','Λαζαρία'],
+  '-7':['Βάιος','Βάια','Βαΐα'], '0':['Αναστάσιος','Αναστάσης','Αναστασία','Τάσος','Ανέστης','Πασχάλης','Πασχαλία','Λάμπρος','Λαμπρινή'],
+  '5':['Ζωή','Ζωοδόχος','Πηγή','Κρήνη'], '7':['Θωμάς','Θωμαΐς'] };
+function orthEaster(y) {
+  const a = y % 4, b = y % 7, c = y % 19, d = (19 * c + 15) % 30, e = (2 * a + 4 * b - d + 34) % 7;
+  const m = Math.floor((d + e + 114) / 31), day = ((d + e + 114) % 31) + 1;
+  return new Date(y, m - 1, day + 13);   // Julian date + 13 days (valid 1900-2099)
+}
+function namesFor(date) {
+  const row = (ND[date.getMonth()] || [])[date.getDate() - 1] || '';
+  const list = row ? row.split(', ') : [];
+  const mid = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diff = Math.round((mid - orthEaster(date.getFullYear())) / 864e5);
+  const extra = MOVABLE[String(diff)];
+  return extra ? extra.concat(list.filter(n => !extra.includes(n))) : list;
+}
+const chipsHtml = (names, max) => names.slice(0, max).map(n => `<span class="ndchip">${n}</span>`).join('');
+function drawND() {
+  const t = new Date(), tm = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1);
+  $('ndDate').textContent = GD[t.getDay()] + ' ' + t.getDate() + ' ' + GM[t.getMonth()];
+  const a = namesFor(t), b = namesFor(tm);
+  $('ndToday').innerHTML = '<div class="ndl">Σήμερα<b>' + t.getDate() + ' ' + GREEK_MONTHS[t.getMonth()] + '</b></div>' +
+    (a.length ? '<div class="ndchips">' + chipsHtml(a, 18) + '</div>' : '<div class="ndnone">Σήμερα δεν γιορτάζει κάποιο συνηθισμένο όνομα.</div>');
+  $('ndTomorrow').innerHTML = '<div class="ndl">Αύριο<b>' + tm.getDate() + ' ' + GREEK_MONTHS[tm.getMonth()] + '</b></div>' +
+    (b.length ? '<div class="ndchips">' + chipsHtml(b, 10) + '</div>' : '<div class="ndnone">Κανένα συνηθισμένο όνομα.</div>');
+}
+drawND(); setInterval(drawND, 60000);
+
+/* ---- school timetable ---- */
+/* Each lesson: [professor, subject]. Empty subject = not tappable. */
+const TT_DAYS = [
+  {name:"Δευτέρα", short:"Δευ", lessons:[
+    ["Ζήκου","Ιστορία"],["Μίχας","Χημεία"],["Μακρή","Γυμναστική"],["Τζάνης","Φυσική κατεύθυνσης"],
+    ["Μότσια","Έκθεση"],["Μότσια","Έκθεση"],["Νέζη","Άλγεβρα"]]},
+  {name:"Τρίτη", short:"Τρί", lessons:[
+    ["Καραπανάγου","Βιολογία"],["Μακρή","Γυμναστική"],["Νέζη","Άλγεβρα"],["Καράμπελας","Φυσική γενικής"],
+    ["Νέζη","Γεωμετρία"],["Σιγανός","Μαθηματικά κατεύθυνσης"],["Κουρούκλη","Θρησκευτικά"]]},
+  {name:"Τετάρτη", short:"Τετ", lessons:[
+    ["Αθανασίου","Αγγλικά"],["Μότσια","Λογοτεχνία"],["Μίχας","Χημεία"],["Τσιονάνη","Αρχαία"],
+    ["Τζάνης","Φυσική κατεύθυνσης"],["Καράμπελας","Φυσική γενικής"],["Μαγγίνα","Πληροφορική"]]},
+  {name:"Πέμπτη", short:"Πέμ", lessons:[
+    ["Ζήκου","Ιστορία"],["Αθανασίου","Αγγλικά"],["Ζήκου","Φιλοσοφία"],["Τσιονάνη","Αρχαία"],
+    ["Κουρούκλη","Θρησκευτικά"],["Σιγανός","Μαθηματικά κατεύθυνσης"],["Νέζη",""]]},
+  {name:"Παρασκευή", short:"Παρ", lessons:[
+    ["Μαμασούκα","Γαλλικά"],["Νέζη",""],["Σιγανός","Μαθηματικά κατεύθυνσης"],["Ζήκου","Φιλοσοφία"],
+    ["Καραπανάγου","Βιολογία"],["Μαγγίνα","Πληροφορική"],["Μότσια","Λογοτεχνία"]]}
+];
+const SWITCH_HOUR = 12;   // from this hour the dot / opening day moves to the next school day
+let ttFocus = 0, ttSel = 0, ttStamp = '', ttChecks = { d:'', c:{} };
+
+function ttDates() {
+  const n = new Date(), dow = n.getDay(), tdow = (dow + 1) % 7;
+  const today = dow >= 1 && dow <= 5 ? dow - 1 : -1;
+  const tomorrow = (tdow >= 1 && tdow <= 5) ? tdow - 1 : 0;   // Fri/Sat/Sun point to Monday
+  ttFocus = n.getHours() >= SWITCH_HOUR ? tomorrow : (today >= 0 ? today : 0);
+  ttStamp = n.toDateString() + '|' + (n.getHours() >= SWITCH_HOUR);
+}
+function ttLoadChecks() {
+  const key = new Date().toDateString(); let c = { d:key, c:{} };
+  try { const r = JSON.parse(localStorage.getItem('deskclock_checks') || 'null'); if (r && r.d === key) c = r; } catch(e){}
+  ttChecks = c;
+}
+const ttSaveChecks = () => { try { localStorage.setItem('deskclock_checks', JSON.stringify(ttChecks)); } catch(e){} };
+
+const ttBtns = [];
+TT_DAYS.forEach((d, i) => {
+  const b = document.createElement('button'); b.className = 'ttab'; b.type = 'button'; b.textContent = d.short; b.setAttribute('role', 'tab');
+  b.onclick = () => ttGo(i);
+  $('ttTabs').appendChild(b); ttBtns.push(b);
+});
+function ttMoveInd(animate) {
+  const b = ttBtns[ttSel], ind = $('ttInd');
+  if (!b || !b.offsetWidth) return;
+  if (!animate) ind.classList.add('noanim');
+  ind.style.width = b.offsetWidth + 'px'; ind.style.transform = 'translateX(' + b.offsetLeft + 'px)';
+  if (!animate) { void ind.offsetWidth; ind.classList.remove('noanim'); }
+}
+function ttRender(dir) {
+  const n = new Date();
+  if (ttChecks.d !== n.toDateString()) ttLoadChecks();
+  $('ttDate').textContent = GD[n.getDay()] + ' ' + n.getDate() + ' ' + GM[n.getMonth()];
+  const day = TT_DAYS[ttSel];
+  const h = $('ttTitle'); h.textContent = day.name; h.classList.remove('swap'); void h.offsetWidth; h.classList.add('swap');
+  ttBtns.forEach((b, i) => { b.setAttribute('aria-selected', i === ttSel ? 'true' : 'false'); b.className = 'ttab' + (i === ttFocus ? ' today' : ''); });
+  $('ttSum').textContent = day.lessons.length + ' μαθήματα';
+  const list = $('ttList');
+  list.style.setProperty('--dx', dir > 0 ? '36px' : dir < 0 ? '-36px' : '0px');
+  list.style.setProperty('--dy', dir === 0 ? '14px' : '0px');
+  list.innerHTML = '';
+  day.lessons.forEach((les, i) => {
+    const li = document.createElement('li'); li.className = 'ttitem'; li.style.setProperty('--i', i);
+    const num = document.createElement('div'); num.className = 'ttnum'; num.textContent = i + 1; li.appendChild(num);
+    const main = document.createElement('div'); main.className = 'ttmain';
+    const sub = document.createElement('div'); sub.className = 'ttsubject'; sub.textContent = les[0]; main.appendChild(sub);
+    if (les[1]) {
+      const rev = document.createElement('div'); rev.className = 'ttreveal';
+      const inner = document.createElement('div'); const s2 = document.createElement('div'); s2.className = 'ttsubj'; s2.textContent = les[1];
+      inner.appendChild(s2); rev.appendChild(inner); main.appendChild(rev);
+      li.onclick = () => li.classList.toggle('open');
+    } else li.style.cursor = 'default';
+    li.appendChild(main);
+    const key = ttSel + '-' + i, done = !!ttChecks.c[key];
+    if (done) li.classList.add('done');
+    const cb = document.createElement('button'); cb.type = 'button'; cb.className = 'ttcheck'; cb.setAttribute('role', 'checkbox');
+    cb.setAttribute('aria-checked', done ? 'true' : 'false');
+    cb.innerHTML = '<span class="ttbox"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></span>';
+    cb.onclick = e => {
+      e.stopPropagation();
+      const on = cb.getAttribute('aria-checked') !== 'true';
+      cb.setAttribute('aria-checked', on ? 'true' : 'false'); li.classList.toggle('done', on);
+      if (on) ttChecks.c[key] = 1; else delete ttChecks.c[key];
+      ttSaveChecks();
+    };
+    li.appendChild(cb);
+    list.appendChild(li);
+  });
+}
+function ttGo(i) {
+  if (i < 0 || i >= TT_DAYS.length || i === ttSel) return;
+  const dir = i > ttSel ? 1 : -1; ttSel = i; ttRender(dir); ttMoveInd(true);
+}
+ttLoadChecks(); ttDates(); ttSel = ttFocus; ttRender(0); ttMoveInd(false);
+window.addEventListener('resize', () => ttMoveInd(false));
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => ttMoveInd(false));
+// always-on display: re-check the day/hour every minute
+setInterval(() => { const before = ttStamp; ttDates(); if (before !== ttStamp) { ttSel = ttFocus; ttRender(0); ttMoveInd(false); } }, 60000);
+
+/* ---- timer + stopwatch ---- */
+const pad = n => String(n).padStart(2, '0');
+let actx;
+function unlockAudio() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch(e){} }
+function beep() {
+  try {
+    unlockAudio();
+    [0, .35, .7].forEach(t => {
+      const o = actx.createOscillator(), g = actx.createGain(), s = actx.currentTime + t;
+      o.frequency.value = 880; o.connect(g); g.connect(actx.destination);
+      g.gain.setValueAtTime(.0001, s); g.gain.exponentialRampToValueAtTime(.4, s + .02); g.gain.exponentialRampToValueAtTime(.0001, s + .25);
+      o.start(s); o.stop(s + .3);
+    });
+  } catch(e){}
+  try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch(e){}
+}
+let alarmInt;
+function startAlarm() { stopAlarm(); beep(); let n = 0; alarmInt = setInterval(() => { beep(); if (++n >= 4) stopAlarm(); }, 3000); }
+function stopAlarm() { clearInterval(alarmInt); alarmInt = null; }
+
+$('segT').onclick = () => { $('segT').classList.add('on'); $('segS').classList.remove('on'); $('timerView').classList.remove('hide'); $('swView').classList.add('hide'); };
+$('segS').onclick = () => { $('segS').classList.add('on'); $('segT').classList.remove('on'); $('swView').classList.remove('hide'); $('timerView').classList.add('hide'); };
+
+// Timer
+const T = { total: 300000, left: 300000, running: false, end: 0, done: false };
+const CIRC = 565.5;
+[1, 5, 10, 15, 25].forEach(m => {
+  const el = document.createElement('span'); el.className = 'chip'; el.textContent = m + ' min';
+  el.onclick = () => { stopAlarm(); T.running = false; T.done = false; T.total = T.left = m * 60000; drawTimer(); };
+  $('chips').appendChild(el);
+});
+function fmtT(ms) {
+  const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  return (h ? h + ':' + pad(m) : pad(m)) + ':' + pad(sec);
+}
+function drawTimer() {
+  const ms = T.running ? Math.max(0, T.end - Date.now()) : T.left;
+  $('tDisp').textContent = fmtT(ms);
+  $('tDisp').classList.toggle('done', T.done);
+  $('rp').style.strokeDashoffset = T.total ? CIRC * (1 - ms / T.total) : 0;
+  const go = $('tGo');
+  go.textContent = T.running ? 'Pause' : (T.done || T.left <= 0 ? 'Restart' : 'Start');
+  go.className = 'cbtn ' + (T.running ? 'stop' : 'go');
+}
+$('tGo').onclick = () => {
+  unlockAudio(); stopAlarm();
+  if (T.running) { T.left = Math.max(0, T.end - Date.now()); T.running = false; }
+  else { if (T.left <= 0 || T.done) { T.left = T.total; } T.done = false; T.end = Date.now() + T.left; T.running = true; }
+  drawTimer();
+};
+$('tReset').onclick = () => { stopAlarm(); T.running = false; T.done = false; T.left = T.total; drawTimer(); };
+$('tAdd').onclick = () => { T.total += 60000; if (T.running) T.end += 60000; else { T.left += 60000; T.done = false; } drawTimer(); };
+
+// Stopwatch
+const W = { running: false, start: 0, acc: 0, laps: [] };
+const elapsed = () => W.acc + (W.running ? performance.now() - W.start : 0);
+function fmtW(ms) {
+  const cs = Math.floor(ms / 10) % 100, s = Math.floor(ms / 1000) % 60, m = Math.floor(ms / 60000) % 60, h = Math.floor(ms / 3600000);
+  return { main: (h ? h + ':' : '') + pad(m) + ':' + pad(s), cs: '.' + pad(cs) };
+}
+function drawSW() {
+  const f = fmtW(elapsed());
+  $('sDisp').innerHTML = f.main + '<small>' + f.cs + '</small>';
+}
+function drawSWctl() {
+  const go = $('sGo'); go.textContent = W.running ? 'Stop' : (W.acc ? 'Resume' : 'Start'); go.className = 'cbtn ' + (W.running ? 'stop' : 'go');
+  $('sLap').classList.toggle('off', !W.running);
+  const lp = $('laps'); lp.classList.toggle('hide', !W.laps.length);
+  lp.innerHTML = W.laps.slice(0, 3).map(l => {
+    const a = fmtW(l.lap), b = fmtW(l.total);
+    return `<div class="lap"><span>Lap ${l.n}</span><span>${a.main}${a.cs}</span><span>${b.main}${b.cs}</span></div>`;
+  }).join('');
+}
+$('sGo').onclick = () => {
+  if (W.running) { W.acc += performance.now() - W.start; W.running = false; } else { W.start = performance.now(); W.running = true; }
+  drawSWctl(); drawSW();
+};
+$('sLap').onclick = () => {
+  if (!W.running) return;
+  const total = elapsed(), prev = W.laps.length ? W.laps[0].total : 0;
+  W.laps.unshift({ n: W.laps.length + 1, total, lap: total - prev }); drawSWctl();
+};
+$('sReset').onclick = () => { W.running = false; W.acc = 0; W.laps = []; drawSWctl(); drawSW(); };
+
+setInterval(() => {
+  if (T.running && Date.now() >= T.end) {
+    T.running = false; T.left = 0; T.done = true; drawTimer(); startAlarm();
+    $('pages').scrollTo({ left: $('p3').offsetLeft, behavior: 'smooth' });
+  }
+  if (T.running) drawTimer();
+}, 120);
+setInterval(() => { if (W.running) drawSW(); }, 60);
+drawTimer(); drawSWctl();
+
+/* ---- calendar + christmas countdown ---- */
+let cView = new Date(); cView.setDate(1);
+function drawCal() {
+  const now = new Date(), y = cView.getFullYear(), m = cView.getMonth();
+  $('cTitle').textContent = cView.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const off = (new Date(y, m, 1).getDay() + 6) % 7, dim = new Date(y, m + 1, 0).getDate(), prevDim = new Date(y, m, 0).getDate();
+  const cells = Math.ceil((off + dim) / 7) * 7;
+  let h = ['M','T','W','T','F','S','S'].map(d => `<div class="dow">${d}</div>`).join('');
+  for (let i = 0; i < cells; i++) {
+    let d, cls = '';
+    if (i < off) { d = prevDim - off + i + 1; cls = 'o'; }
+    else if (i - off >= dim) { d = i - off - dim + 1; cls = 'o'; }
+    else {
+      d = i - off + 1;
+      if (y === now.getFullYear() && m === now.getMonth() && d === now.getDate()) cls = 'today';
+      if (m === 11 && d === 25) cls += ' xm';
+    }
+    h += `<div class="day ${cls}"><span>${d}</span></div>`;
+  }
+  $('cGrid').innerHTML = h;
+}
+$('cPrev').onclick = () => { cView = new Date(cView.getFullYear(), cView.getMonth() - 1, 1); drawCal(); };
+$('cNext').onclick = () => { cView = new Date(cView.getFullYear(), cView.getMonth() + 1, 1); drawCal(); };
+$('cTitle').onclick = () => { const n = new Date(); cView = new Date(n.getFullYear(), n.getMonth(), 1); drawCal(); };
+
+let lastDay = -1;
+function cdTick() {
+  const n = new Date();
+  if (n.getDate() !== lastDay) { lastDay = n.getDate(); cView = new Date(n.getFullYear(), n.getMonth(), 1); drawCal(); }
+  if (n.getMonth() === 11 && n.getDate() === 25) {
+    $('xDays').textContent = '🎄'; $('xSub').textContent = 'Merry Christmas!'; $('xExact').textContent = ''; return;
+  }
+  let t = new Date(n.getFullYear(), 11, 25); if (n > t) t = new Date(n.getFullYear() + 1, 11, 25);
+  const days = Math.round((t - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
+  const diff = t - n, d = Math.floor(diff / 864e5), h = Math.floor(diff / 36e5) % 24, mi = Math.floor(diff / 6e4) % 60, s = Math.floor(diff / 1000) % 60;
+  $('xDays').textContent = days; $('xSub').textContent = days === 1 ? 'day to go' : 'days to go';
+  $('xExact').textContent = `${d}d ${pad(h)}h ${pad(mi)}m ${pad(s)}s`;
+}
+setInterval(cdTick, 1000); cdTick();
+
+/* ---- page dots ---- */
+const pages = $('pages');
+$('dots').innerHTML = Array.from(pages.children).map((_, i) => '<i' + (i ? '' : ' class="on"') + '></i>').join('');
+const PF = .3, NP = pages.children.length;
+function sizeBg() { $('bg').style.width = (100 * (1 + (NP - 1) * PF)) + 'vw'; }
+let pgRaf = 0;
+function pageFx() {
+  pgRaf = 0; const w = pages.clientWidth || 1, x = pages.scrollLeft;
+  $('bg').style.transform = 'translate3d(' + (-x * PF).toFixed(1) + 'px,0,0)';
+  const f = Math.floor(x / w);
+  for (let i = 0; i < NP; i++) {
+    const el = pages.children[i].firstElementChild;
+    if (i < f - 1 || i > f + 2) { if (el.style.opacity !== '1') el.style.opacity = '1'; continue; }
+    el.style.opacity = (1 - Math.min(1, Math.abs(x / w - i)) * .65).toFixed(2);
+  }
+}
+sizeBg(); pageFx(); window.addEventListener('resize', () => { sizeBg(); pageFx(); });
+let dotsT;
+function showDots() { $('dots').style.opacity = 1; clearTimeout(dotsT); dotsT = setTimeout(() => { $('dots').style.opacity = 0; }, 2000); }
+showDots();
+pages.addEventListener('scroll', () => {
+  showDots();
+  if (!pgRaf) pgRaf = requestAnimationFrame(pageFx);
+  const idx = Math.round(pages.scrollLeft / pages.clientWidth);
+  document.querySelectorAll('#dots i').forEach((d, n) => d.classList.toggle('on', n === idx));
+}, { passive:true });
+
+/* ---- fullscreen on first tap ---- */
+function goFull() {
+  const el = document.documentElement;
+  try { const p = (el.requestFullscreen || el.webkitRequestFullscreen).call(el); if (p && p.catch) p.catch(()=>{}); } catch(e){}
+}
+document.addEventListener('click', () => { if (!document.fullscreenElement) goFull(); });
+document.addEventListener('fullscreenchange', () => { $('fsHint').style.opacity = document.fullscreenElement ? 0 : 1; });
+setTimeout(() => { $('fsHint').style.opacity = 0; }, 4000);
+$('pages').addEventListener('scroll', () => { $('fsHint').style.opacity = 0; }, { once:true, passive:true });
+
+/* ---- tiny QR encoder (byte mode, level M, versions 1-10) ---- */
+const QR = (() => {
+  const ECC = [10,16,26,18,24,16,18,22,22,26];      // M: ecc codewords per block, v1..v10
+  const BLK = [1,1,1,2,2,4,4,4,5,5];                // M: number of blocks, v1..v10
+  const bit = (x, i) => ((x >>> i) & 1) !== 0;
+  const rawModules = v => { let r = (16 * v + 128) * v + 64; if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; } return r; };
+  const dataCw = v => Math.floor(rawModules(v) / 8) - ECC[v - 1] * BLK[v - 1];
+  const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z; };
+  const rsDiv = d => { const r = new Array(d).fill(0); r[d - 1] = 1; let root = 1;
+    for (let i = 0; i < d; i++) { for (let j = 0; j < d; j++) { r[j] = mul(r[j], root); if (j + 1 < d) r[j] ^= r[j + 1]; } root = mul(root, 2); } return r; };
+  const rsRem = (data, div) => { const r = div.map(() => 0);
+    for (const b of data) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => r[i] ^= mul(c, f)); } return r; };
+
+  function encode(text) {
+    const bytes = Array.from(new TextEncoder().encode(text));
+    let ver = 1;
+    for (;; ver++) {
+      if (ver > 10) throw new Error('too long');
+      const ccBits = ver < 10 ? 8 : 16;
+      if (4 + ccBits + bytes.length * 8 <= dataCw(ver) * 8) break;
+    }
+    const ccBits = ver < 10 ? 8 : 16, cap = dataCw(ver) * 8;
+    const bits = [];
+    const put = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+    put(4, 4); put(bytes.length, ccBits); bytes.forEach(b => put(b, 8));
+    put(0, Math.min(4, cap - bits.length));
+    put(0, (8 - bits.length % 8) % 8);
+    for (let pad = 0xEC; bits.length < cap; pad ^= 0xEC ^ 0x11) put(pad, 8);
+    const data = []; for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(''), 2));
+
+    // ecc + interleave
+    const nb = BLK[ver - 1], el = ECC[ver - 1], raw = Math.floor(rawModules(ver) / 8);
+    const shortN = nb - raw % nb, shortLen = Math.floor(raw / nb), div = rsDiv(el);
+    const blocks = []; let k = 0;
+    for (let i = 0; i < nb; i++) {
+      const dl = shortLen - el + (i < shortN ? 0 : 1);
+      const dat = data.slice(k, k + dl); k += dl;
+      const ecc = rsRem(dat, div); if (i < shortN) dat.push(0);
+      blocks.push(dat.concat(ecc));
+    }
+    const all = [];
+    for (let i = 0; i < blocks[0].length; i++) blocks.forEach((b, j) => { if (i !== shortLen - el || j >= shortN) all.push(b[i]); });
+
+    // matrix
+    const size = ver * 4 + 17;
+    const m = Array.from({ length: size }, () => new Array(size).fill(false));
+    const fn = Array.from({ length: size }, () => new Array(size).fill(false));
+    const setF = (x, y, v) => { m[y][x] = v; fn[y][x] = true; };
+    for (let i = 0; i < size; i++) { setF(6, i, i % 2 === 0); setF(i, 6, i % 2 === 0); }
+    const finder = (cx, cy) => { for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy;
+      if (x >= 0 && x < size && y >= 0 && y < size) setF(x, y, d !== 2 && d !== 4); } };
+    finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+    if (ver > 1) {
+      const n = Math.floor(ver / 7) + 2, step = ver === 32 ? 26 : Math.ceil((ver * 4 + 4) / (n * 2 - 2)) * 2;
+      const pos = [6]; for (let p = size - 7; pos.length < n; p -= step) pos.splice(1, 0, p);
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+        if ((i === 0 && j === 0) || (i === 0 && j === n - 1) || (i === n - 1 && j === 0)) continue;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) setF(pos[i] + dx, pos[j] + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+      }
+    }
+    const drawFormat = mask => {
+      const d = (0 << 3) | mask; let r = d; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+      const b = ((d << 10) | r) ^ 0x5412;
+      for (let i = 0; i <= 5; i++) setF(8, i, bit(b, i));
+      setF(8, 7, bit(b, 6)); setF(8, 8, bit(b, 7)); setF(7, 8, bit(b, 8));
+      for (let i = 9; i < 15; i++) setF(14 - i, 8, bit(b, i));
+      for (let i = 0; i < 8; i++) setF(size - 1 - i, 8, bit(b, i));
+      for (let i = 8; i < 15; i++) setF(8, size - 15 + i, bit(b, i));
+      setF(8, size - 8, true);
+    };
+    drawFormat(0);
+    if (ver >= 7) {
+      let r = ver; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25);
+      const b = (ver << 12) | r;
+      for (let i = 0; i < 18; i++) { const c = bit(b, i), a = size - 11 + i % 3, q = Math.floor(i / 3); setF(a, q, c); setF(q, a, c); }
+    }
+    // codewords
+    let bi = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+        const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - vert : vert;
+        if (!fn[y][x] && bi < all.length * 8) { m[y][x] = bit(all[bi >>> 3], 7 - (bi & 7)); bi++; }
+      }
+    }
+    const applyMask = mask => { for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      let inv; switch (mask) {
+        case 0: inv = (x + y) % 2 === 0; break; case 1: inv = y % 2 === 0; break; case 2: inv = x % 3 === 0; break;
+        case 3: inv = (x + y) % 3 === 0; break; case 4: inv = (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0; break;
+        case 5: inv = x * y % 2 + x * y % 3 === 0; break; case 6: inv = (x * y % 2 + x * y % 3) % 2 === 0; break;
+        default: inv = ((x + y) % 2 + x * y % 3) % 2 === 0; }
+      if (!fn[y][x] && inv) m[y][x] = !m[y][x]; } };
+    const penalty = () => {
+      let res = 0;
+      const addH = (run, h) => { if (h[0] === 0) run += size; h.pop(); h.unshift(run); };
+      const cnt = h => { const n = h[1]; const core = n > 0 && h[2] === n && h[3] === n * 3 && h[4] === n && h[5] === n;
+        return (core && h[0] >= n * 4 && h[6] >= n ? 1 : 0) + (core && h[6] >= n * 4 && h[0] >= n ? 1 : 0); };
+      const term = (col, run, h) => { if (col) { addH(run, h); run = 0; } run += size; addH(run, h); return cnt(h); };
+      for (let pass = 0; pass < 2; pass++) for (let a = 0; a < size; a++) {
+        let col = false, run = 0; const h = [0, 0, 0, 0, 0, 0, 0];
+        for (let b = 0; b < size; b++) { const v = pass ? m[b][a] : m[a][b];
+          if (v === col) { run++; if (run === 5) res += 3; else if (run > 5) res++; }
+          else { addH(run, h); if (!col) res += cnt(h) * 40; col = v; run = 1; } }
+        res += term(col, run, h) * 40;
+      }
+      for (let y = 0; y < size - 1; y++) for (let x = 0; x < size - 1; x++) { const c = m[y][x]; if (c === m[y][x + 1] && c === m[y + 1][x] && c === m[y + 1][x + 1]) res += 3; }
+      let dark = 0; m.forEach(r => r.forEach(v => { if (v) dark++; }));
+      res += (Math.ceil(Math.abs(dark * 20 - size * size * 10) / (size * size)) - 1) * 10;
+      return res;
+    };
+    let best = 0, bestP = Infinity;
+    for (let mk = 0; mk < 8; mk++) { applyMask(mk); drawFormat(mk); const p = penalty(); if (p < bestP) { bestP = p; best = mk; } applyMask(mk); }
+    applyMask(best); drawFormat(best);
+    return m;
+  }
+  return { encode };
+})();
+
+/* ---- Wi-Fi QR page ---- */
+let WF = { ssid:'', pw:'', sec:'WPA', hid:false, show:false };
+try { Object.assign(WF, JSON.parse(localStorage.getItem('deskclock_wifi') || '{}')); } catch(e){}
+WF.show = false;
+const wfSave = () => { try { localStorage.setItem('deskclock_wifi', JSON.stringify({ ssid:WF.ssid, pw:WF.pw, sec:WF.sec, hid:WF.hid })); } catch(e){} };
+const wfEsc = t => t.replace(/([\;,:"])/g, '\\$1');
+function drawWifi() {
+  const box = $('wQR');
+  if (!WF.ssid) {
+    box.className = 'wqr empty'; box.textContent = 'No Wi-Fi saved yet';
+    $('wName').textContent = 'Not set up'; $('wSub').textContent = 'Tap Edit to add your network'; $('wPass').textContent = ''; $('wShow').style.display = 'none';
+    return;
+  }
+  const str = 'WIFI:T:' + WF.sec + ';S:' + wfEsc(WF.ssid) + ';' + (WF.sec === 'nopass' ? '' : 'P:' + wfEsc(WF.pw) + ';') + (WF.hid ? 'H:true;' : '') + ';';
+  try {
+    const m = QR.encode(str), n = m.length, q = 4, px = 10, cv = document.createElement('canvas');
+    cv.width = cv.height = (n + q * 2) * px; const g = cv.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = '#000';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (m[y][x]) g.fillRect((x + q) * px, (y + q) * px, px, px);
+    box.className = 'wqr'; box.innerHTML = ''; box.appendChild(cv);
+    $('wSub').textContent = WF.sec === 'nopass' ? 'Open network' : 'Point the camera at the code';
+  } catch (e) { box.className = 'wqr empty'; box.textContent = 'Too long for a code'; }
+  $('wName').textContent = WF.ssid;
+  $('wShow').style.display = WF.sec === 'nopass' ? 'none' : '';
+  $('wShow').textContent = WF.show ? 'Hide password' : 'Show password';
+  $('wPass').textContent = (WF.sec !== 'nopass' && WF.show) ? WF.pw : '';
+}
+$('wShow').onclick = e => { e.stopPropagation(); WF.show = !WF.show; drawWifi(); };
+function wfHid(v) { WF.hidTmp = v; $('wHid').textContent = 'Hidden network: ' + (v ? 'on' : 'off'); $('wHid').classList.toggle('on', v); }
+$('wEdit').onclick = () => { $('wSsid').value = WF.ssid; $('wPw').value = WF.pw; $('wSec').value = WF.sec; wfHid(WF.hid); $('wpanel').classList.add('on'); };
+$('wHid').onclick = () => wfHid(!WF.hidTmp);
+$('wCancel').onclick = () => $('wpanel').classList.remove('on');
+$('wSave').onclick = () => {
+  WF.ssid = $('wSsid').value.trim(); WF.pw = $('wPw').value; WF.sec = $('wSec').value; WF.hid = !!WF.hidTmp; WF.show = false;
+  wfSave(); drawWifi(); $('wpanel').classList.remove('on');
+};
+drawWifi();
+
+/* ---- settings ---- */
+const panel = $('panel');
+function paintBtns() {
+  $('uC').classList.toggle('on', S.unit === 'C'); $('uF').classList.toggle('on', S.unit === 'F');
+  $('h24').classList.toggle('on', S.h24); $('h12').classList.toggle('on', !S.h24);
+  $('stAn').classList.toggle('on', S.face !== 'digital'); $('stDg').classList.toggle('on', S.face === 'digital');
+  $('nightOn').textContent = 'Night dim: ' + (S.night ? 'on' : 'off'); $('nightOn').classList.toggle('on', S.night);
+}
+$('loc').onclick = () => { panel.classList.add('on'); paintBtns(); };
+$('close').onclick = () => panel.classList.remove('on');
+$('uC').onclick = () => { S.unit='C'; save(); paintBtns(); loadWeather(); };
+$('uF').onclick = () => { S.unit='F'; save(); paintBtns(); loadWeather(); };
+$('h24').onclick = () => { S.h24=true; save(); paintBtns(); tick(); };
+$('stAn').onclick = () => { S.face='analog'; save(); applyFace(); paintBtns(); };
+$('stDg').onclick = () => { S.face='digital'; save(); applyFace(); paintBtns(); };
+$('h12').onclick = () => { S.h24=false; save(); paintBtns(); tick(); };
+$('nightOn').onclick = () => { S.night=!S.night; save(); paintBtns(); tick(); };
+$('fs').onclick = () => { goFull(); panel.classList.remove('on'); };
+$('useGps').onclick = () => {
+  navigator.geolocation.getCurrentPosition(p => {
+    S.lat = p.coords.latitude; S.lon = p.coords.longitude; S.name = 'My location'; save(); loadWeather(); panel.classList.remove('on');
+  }, () => { $('results').innerHTML = '<div class="res">Location blocked. Search a city instead.</div>'; });
+};
+let to;
+$('q').oninput = e => {
+  clearTimeout(to); const v = e.target.value.trim(); if (v.length < 2) { $('results').innerHTML=''; return; }
+  to = setTimeout(async () => {
+    try {
+      const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(v)}&count=6`);
+      const j = await r.json();
+      $('results').innerHTML = (j.results || []).map((x, n) =>
+        `<div class="res" data-n="${n}">${x.name}<i>${[x.admin1, x.country].filter(Boolean).join(', ')}</i></div>`).join('') || '<div class="res">No results</div>';
+      $('results').onclick = ev => {
+        const el = ev.target.closest('.res'); if (!el || el.dataset.n === undefined) return;
+        const x = j.results[+el.dataset.n]; S.name = x.name; S.lat = x.latitude; S.lon = x.longitude; save(); loadWeather();
+        panel.classList.remove('on'); $('q').value=''; $('results').innerHTML='';
+      };
+    } catch(e) { $('results').innerHTML = '<div class="res">Search failed. Check connection.</div>'; }
+  }, 350);
+};
+
+/* keep screen awake */
+let lock;
+async function wake() { try { lock = await navigator.wakeLock.request('screen'); } catch(e){} }
+wake(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
+
+/* ---- spotify (PKCE, no server) ---- */
+(function () {
+  const KID = 'deskclock_sp_id', KTK = 'deskclock_sp_tok', KV = 'deskclock_sp_v';
+  const REDIR = location.origin + location.pathname;
+  const SCOPE = 'user-read-playback-state user-modify-playback-state user-read-currently-playing';
+  const idx = Array.prototype.indexOf.call(pages.children, $('pM'));
+  const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }, del: k => { try { localStorage.removeItem(k); } catch (e) {} } };
+  let tok = null; try { tok = JSON.parse(ls.get(KTK)); } catch (e) {}
+  let st = null, stAt = 0, busy = false;
+  const fmt = ms => { const t = Math.max(0, Math.floor(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  $('mRed').textContent = REDIR;
+  $('mId').value = ls.get(KID) || '';
+  if (location.protocol === 'file:') $('mFile').classList.remove('hide');
+  function err(m) { const e = $('mErr'); e.textContent = m || ''; e.classList.toggle('hide', !m); }
+  function view() { const on = !!(tok && tok.refresh); $('mSetup').classList.toggle('hide', on); $('mPlayer').classList.toggle('hide', !on); }
+
+  async function token(body) {
+    const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(Object.assign({ client_id: ls.get(KID) }, body)) });
+    if (!r.ok) throw new Error('token ' + r.status);
+    const j = await r.json();
+    tok = { access: j.access_token, refresh: j.refresh_token || (tok && tok.refresh), exp: Date.now() + j.expires_in * 1000 };
+    ls.set(KTK, JSON.stringify(tok));
+  }
+  async function access() {
+    if (!tok) return null;
+    if (Date.now() > tok.exp - 60000) await token({ grant_type: 'refresh_token', refresh_token: tok.refresh });
+    return tok.access;
+  }
+  async function api(method, path) {
+    const a = await access(); if (!a) return null;
+    const r = await fetch('https://api.spotify.com/v1' + path, { method, headers: { Authorization: 'Bearer ' + a } });
+    if (r.status === 204 || r.status === 202) return {};
+    if (r.status === 401) { tok.exp = 0; throw new Error('auth'); }
+    if (!r.ok) throw new Error('api ' + r.status);
+    try { return await r.json(); } catch (e) { return {}; }
+  }
+  function disconnect() { tok = null; st = null; ls.del(KTK); view(); }
+
+  async function connect() {
+    const id = $('mId').value.trim(); if (!id) { err('Paste your Client ID first.'); return; }
+    if (location.protocol === 'file:') { err('Open this page from an https web address first.'); return; }
+    ls.set(KID, id);
+    const v = b64(crypto.getRandomValues(new Uint8Array(48))); ls.set(KV, v);
+    const ch = b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+    location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({ client_id: id, response_type: 'code', redirect_uri: REDIR, scope: SCOPE, code_challenge_method: 'S256', code_challenge: ch });
+  }
+  $('mConnect').onclick = () => connect().catch(e => err('Could not start login (' + e.message + ').'));
+
+  function paint() {
+    if (!st || !st.item) {
+      $('mTitle').textContent = 'Nothing playing'; $('mArtist').textContent = 'Start Spotify on any device'; $('mArt').removeAttribute('src');
+      $('mFill').style.width = '0'; $('mPos').textContent = '0:00'; $('mDur').textContent = '0:00'; $('mPlay').textContent = 'Play'; $('mSub').innerHTML = '<span id="mOut">Disconnect</span>';
+    } else {
+      const it = st.item, im = (it.album && it.album.images) || [], src = im.length ? (im[1] || im[0]).url : '';
+      if ($('mTitle').textContent !== it.name) $('mTitle').textContent = it.name;
+      const ar = (it.artists || []).map(a => a.name).join(', '); if ($('mArtist').textContent !== ar) $('mArtist').textContent = ar;
+      if (src && $('mArt').getAttribute('src') !== src) $('mArt').src = src;
+      $('mPlay').textContent = st.is_playing ? 'Pause' : 'Play';
+      $('mSub').innerHTML = (st.device ? st.device.name + '  ·  ' : '') + '<span id="mOut">Disconnect</span>';
+      prog();
+    }
+    const o = $('mOut'); if (o) o.onclick = disconnect;
+  }
+  function prog() {
+    if (!st || !st.item) return;
+    let p = st.progress_ms || 0; if (st.is_playing) p += Date.now() - stAt;
+    p = Math.min(p, st.item.duration_ms);
+    $('mFill').style.width = (p / st.item.duration_ms * 100).toFixed(1) + '%';
+    $('mPos').textContent = fmt(p); $('mDur').textContent = fmt(st.item.duration_ms);
+  }
+  async function poll() {
+    if (busy || !tok || document.hidden) return; busy = true;
+    try { const j = await api('GET', '/me/player'); st = (j && j.item) ? j : null; stAt = Date.now(); paint(); }
+    catch (e) { if (e.message === 'auth') { try { await access(); } catch (x) { disconnect(); } } }
+    busy = false;
+  }
+  async function cmd(method, path, optimistic) {
+    if (optimistic) { optimistic(); paint(); }
+    try { await api(method, path); } catch (e) {
+      const m = String(e.message);
+      $('mSub').textContent = /404/.test(m) ? 'No active Spotify device - start playing somewhere'
+        : /403/.test(m) ? 'Not allowed by Spotify (' + m + ') - needs Premium'
+        : 'Spotify error: ' + m;
+    }
+    setTimeout(poll, 600);
+  }
+  $('mPlay').onclick = () => cmd('PUT', st && st.is_playing ? '/me/player/pause' : '/me/player/play', () => { if (st) { st.progress_ms += Date.now() - stAt; stAt = Date.now(); st.is_playing = !st.is_playing; } });
+  $('mNext').onclick = () => cmd('POST', '/me/player/next');
+  $('mPrev').onclick = () => cmd('POST', '/me/player/previous');
+
+  async function boot() {
+    const q = new URLSearchParams(location.search);
+    if (q.get('code')) {
+      history.replaceState(null, '', REDIR);
+      try { await token({ grant_type: 'authorization_code', code: q.get('code'), redirect_uri: REDIR, code_verifier: ls.get(KV) || '' }); ls.del(KV); }
+      catch (e) { err('Login failed (' + e.message + '). Check the Client ID and Redirect URI.'); }
+      pages.scrollTo({ left: $('pM').offsetLeft });
+    } else if (q.get('error')) { history.replaceState(null, '', REDIR); err('Spotify said: ' + q.get('error')); }
+    view(); poll();
+  }
+  boot();
+  setInterval(() => { const cur = Math.round(pages.scrollLeft / pages.clientWidth); if (cur === idx) poll(); }, 3000);
+  setInterval(() => { const cur = Math.round(pages.scrollLeft / pages.clientWidth); if (cur !== idx) poll(); }, 20000);
+  setInterval(() => { if (st && st.is_playing) { const cur = Math.round(pages.scrollLeft / pages.clientWidth); if (cur === idx) prog(); } }, 1000);
+})();
+</script>
+</body>
+</html>
